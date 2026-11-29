@@ -60,7 +60,7 @@ import urllib.request
 
 AUTH_FLOW = "default-authentication-flow"
 DEFAULT_PUBLIC_URL = "https://genie.ontrak.technology"
-DEFAULT_ISSUER = "https://auth.cerulean.innotel.us/application/o/ontrak"
+DEFAULT_ISSUER = "https://auth.innotel.us/application/o/ontrak"
 DEFAULT_CLIENT_ID = "ontrak"
 
 OK = "\033[32mPASS\033[0m"

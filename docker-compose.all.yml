@@ -1000,7 +1000,7 @@ services:
       - bolt-sso-sessions
     command:
       - --provider=oidc
-      - --oidc-issuer-url=https://auth.cerulean.innotel.us/application/o/ontrak/
+      - --oidc-issuer-url=https://auth.innotel.us/application/o/ontrak/
       - --oidc-groups-claim=groups
       - --scope=openid email profile groups
       - --email-domain=*
@@ -1200,7 +1200,7 @@ services:
       - g0dm0d3-sso-sessions
     command:
       - --provider=oidc
-      - --oidc-issuer-url=https://auth.cerulean.innotel.us/application/o/ontrak/
+      - --oidc-issuer-url=https://auth.innotel.us/application/o/ontrak/
       - --oidc-groups-claim=groups
       - "--scope=openid email profile groups"
       - --email-domain=*
@@ -1250,7 +1250,7 @@ services:
       - "${ONYX_SSO_BIND:-192.168.1.21}:8096:4180"
     command:
       - --provider=oidc
-      - --oidc-issuer-url=https://auth.cerulean.innotel.us/application/o/ontrak/
+      - --oidc-issuer-url=https://auth.innotel.us/application/o/ontrak/
       - --oidc-groups-claim=groups
       - --scope=openid email profile groups
       - --email-domain=*
@@ -1315,7 +1315,7 @@ services:
       - g0dm0d3-sso-sessions
     command:
       - --provider=oidc
-      - --oidc-issuer-url=https://auth.cerulean.innotel.us/application/o/ontrak/
+      - --oidc-issuer-url=https://auth.innotel.us/application/o/ontrak/
       - --oidc-groups-claim=groups
       - "--scope=openid email profile groups"
       - --email-domain=*
