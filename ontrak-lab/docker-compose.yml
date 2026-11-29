@@ -122,7 +122,7 @@ services:
       - ${PWD:-.}:${PWD:-/opt/ontrak-host}
       # The generated secrets, read by the portal and the console gateway.
       - ontrak-secrets:/run/ontrak
-    networks: [ontrak]
+    networks: [ontrak, ontrak-family_default]
 
   # ── the student portal ────────────────────────────────────────────────────
   portal:
@@ -387,6 +387,11 @@ volumes:
     name: ontrak-secrets
 
 networks:
+  # The app services (portal, guacamole) live in the other project, so the origin
+  # gateway joins that bridge too: nginx resolves upstream names when it loads its
+  # config, and a name it cannot see is fatal rather than a 502.
+  ontrak-family_default:
+    external: true
   # A private bridge. The portal needs no egress of its own — it reaches the
   # training machines through the host's Incus socket — and the console is only
   # ever spoken to by the origin gateway on this network.
