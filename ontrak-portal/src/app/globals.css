@@ -200,6 +200,12 @@ th {
 }
 tbody tr:last-child td { border-bottom: none; }
 
+/* A four-column table cannot fit a phone, and letting it widen the document drags
+   the whole page into a sideways scroll. The panel scrolls instead, so the address
+   column is reachable without moving the header and tiles off-screen. */
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.table-scroll table { min-width: 560px; }
+
 .note {
   border-left: 3px solid var(--line-strong);
   background: var(--surface-muted);

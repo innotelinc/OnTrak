@@ -176,6 +176,7 @@ export default async function DashboardPage() {
           </span>
         </header>
         <div className="body" style={{ padding: 0 }}>
+          <div className="table-scroll">
           <table>
             <thead>
               <tr>
@@ -215,6 +216,7 @@ export default async function DashboardPage() {
               })}
             </tbody>
           </table>
+          </div>
         </div>
       </section>
 
