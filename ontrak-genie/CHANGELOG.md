@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.0 — 2026-12-02
+
+**Per-account change sets.** One pending set per account instead of one per process,
+so two operators do not collide: `proposals.ts` keys the set on `scope.ts`'s account
+(`local` for a single-operator deployment), and apply and discard write the owner into
+`changes.jsonl`. Exit met and pinned by `src/test/change-set.test.ts` — two operators
+stage, review and apply their own proposals concurrently.
+
 ## 2.1.0 — 2026-12-02
 
 **CLI parity.** The terminal is no longer the second-class surface.

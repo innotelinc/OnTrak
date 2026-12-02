@@ -1,5 +1,23 @@
 # Changelog — OnTrak Sentinel
 
+## 2.2.0 — 2026-12-02
+
+**Packet extras.** Retention and control history are inside the signed record, not
+beside it, and the same record has three shapes an auditor can actually open.
+
+- `retention` states the declared window, the chain's true span and how many entries
+  precede the window — carried, never trimmed, because a packet that dropped chain
+  entries could not be verified. An unreadable setting falls back to the stated
+  default rather than failing the export.
+- `controlHistory` is derived from the trail's policy changes, bounded to 24 months
+  and 200 rows with the true total; an exporter who may not read the trail gets a
+  stated "not asserted" instead of an empty list claiming nothing changed.
+- The compliance page links three variants of the same record: JSON, CSV (RFC-4180,
+  hashes and signature included) and a one-page PDF whose xref offsets are real.
+- Exit pinned by `tests/sentinel-packet-extras.test.ts` (tampering with retention or
+  history after signing fails verification) and the route tests in
+  `sentinel-console.test.ts`.
+
 ## 2.1.0 — 2026-12-02
 
 **Vendor adapters.** Enforcement now reaches a device a deployment already runs,
