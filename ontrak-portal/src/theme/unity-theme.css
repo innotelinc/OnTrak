@@ -756,7 +756,11 @@
   color: var(--ink-faint);
 }
 .masthead__mark { width: 30px; height: 30px; flex: none; }
-.masthead__tools { display: flex; align-items: center; gap: 10px; }
+/* The masthead wraps, but this row is one flex item of it, so a row that cannot
+   wrap is a row that cannot shrink: on a 390px screen the tools stayed 438px wide
+   and pushed the whole page sideways behind a scrollbar nobody could see. It wraps
+   in its own right, which on a phone puts the theme switch under the name. */
+.masthead__tools { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
 
 .footer {
   padding: 16px 0 26px;
