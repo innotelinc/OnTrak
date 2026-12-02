@@ -41,6 +41,7 @@ import {
   usageFrom,
 } from "./gateway.js";
 import { handleAgentChat, isAgentRequest } from "./agent-bridge.js";
+import { buildEntry, findRun, historyPath, listRuns, recordRun } from "./run-history.js";
 
 export const HEALTH_PATH = "/health";
 
@@ -357,6 +358,14 @@ export function readConfig(env = process.env) {
       .split(",")
       .map((entry) => entry.trim())
       .filter((entry) => entry !== ""),
+    /**
+     * Where a person's runs are kept so they can be found again.
+     *
+     * A file rather than the plane's ledger: the ledger answers "what did this
+     * cost", and this has to answer "what did I run, with which model, and what
+     * came out" — which the ledger was never asked to hold. See `run-history.js`.
+     */
+    runHistoryPath: historyPath(env),
   };
 }
 
@@ -852,6 +861,35 @@ async function handleRun(req, res, config) {
   if (config.genieUrl === "") return sendJson(res, 503, { error: "GENIE_URL is unset on this deployment", retryable: true });
 
   /*
+   * The receipt.
+   *
+   * Filled in as the run goes and written once, at whichever exit it takes. The
+   * write is wrapped because history is a record of the run, not part of it: a
+   * disk that is full must not turn a served answer into a 500, and the failure to
+   * write one is itself worth a log line.
+   */
+  const startedAt = Date.now();
+  const receipt = {
+    email,
+    runId,
+    prompt: message,
+    sessionId,
+    // Empty means "whatever this deployment's Genie is configured with", which is
+    // what the run actually used; the row says so rather than inventing a name.
+    model: config.agentModel || "",
+    artifacts: Array.isArray(body.artifacts) ? body.artifacts : [],
+  };
+  const finish = (status, extra = {}) => {
+    try {
+      recordRun(buildEntry({ ...receipt, ...extra, status, startedAt, finishedAt: Date.now() }), {
+        file: config.runHistoryPath,
+      });
+    } catch (error) {
+      log({ event: "history_write_failed", email, runId, error: error.message });
+    }
+  };
+
+  /*
    * The subscription check, before the money and before the model.
    *
    * Three answers, three different pages: a subscriber runs, a non-subscriber is
@@ -862,10 +900,12 @@ async function handleRun(req, res, config) {
   try {
     entitlement = await entitlementFor({ email, plan: config.slug });
   } catch (error) {
+    finish("denied", { detail: "could not check the subscription" });
     return sendJson(res, 503, { error: `could not check the subscription: ${error.message}`, retryable: true });
   }
   if (entitlement.metered && entitlement.state === "not_entitled") {
     log({ event: "subscription_required", email, runId, plan: config.slug });
+    finish("denied", { detail: "no subscription on this account" });
     return sendJson(res, 403, {
       error: `no ${config.name} subscription on this account`,
       code: "subscription_required",
@@ -874,6 +914,7 @@ async function handleRun(req, res, config) {
     });
   }
   if (entitlement.metered && entitlement.state === "unknown") {
+    finish("denied", { detail: "could not check the subscription" });
     return sendJson(res, 503, { error: `could not check the subscription: ${entitlement.reason}`, retryable: true });
   }
 
@@ -888,9 +929,11 @@ async function handleRun(req, res, config) {
     });
   } catch (error) {
     const status = error instanceof CreditError ? 503 : 500;
+    finish("denied", { detail: `could not spend a credit: ${error.message}` });
     return sendJson(res, status, { error: error.message, retryable: true });
   }
   if (!charge.ok) {
+    finish("denied", { detail: charge.code });
     // A refusal is a page state, not a server error: the UI shows the balance and
     // the price beside the same box.
     return sendJson(res, 402, {
@@ -930,6 +973,9 @@ async function handleRun(req, res, config) {
       reason: `g0dm0d3 run ${runId} could not reach Genie`,
     });
     log({ event: "upstream_unreachable", email, runId, refunded: back.ok, error: error.message });
+    // Refunded means the customer paid nothing, and the record says so: a history
+    // that claimed the credit was spent would disagree with the ledger.
+    finish("unavailable", { credits: back.ok ? 0 : charge.spent, detail: error.message });
     return sendJson(res, 502, { error: `Genie is not answering: ${error.message}`, refunded: back.ok });
   }
 
@@ -950,6 +996,10 @@ async function handleRun(req, res, config) {
       refunded: charge.spent > 0 && back.ok,
       detail: detail.slice(0, 300),
     });
+    finish("refused", {
+      credits: back.ok ? 0 : charge.spent,
+      detail: `HTTP ${upstream.status} ${detail}`.slice(0, 300),
+    });
     return sendJson(res, 502, { error: `Genie refused the run (HTTP ${upstream.status})`, refunded: back.ok });
   }
 
@@ -962,6 +1012,7 @@ async function handleRun(req, res, config) {
   log({ event: "run", email, runId, spent: charge.spent, duplicate: charge.duplicate, balance: charge.balance });
 
   let bytes = 0;
+  let streamFailure = "";
   try {
     for await (const chunk of upstream.body) {
       res.write(chunk);
@@ -969,10 +1020,20 @@ async function handleRun(req, res, config) {
     }
   } catch (error) {
     // The browser has bytes; the run was work. Report it in the stream and stop.
+    streamFailure = error.message;
     res.write(`event: error\ndata: ${JSON.stringify({ error: `stream failed: ${error.message}` })}\n\n`);
     log({ event: "stream_failed", email, runId, error: error.message, bytes });
   } finally {
     res.end();
+    // A stream that died after its first byte was still charged, and the row says
+    // how much of it reached the browser — which is what makes a partial run
+    // distinguishable from a complete one a week later.
+    finish(streamFailure === "" ? "ran" : "stream_failed", {
+      credits: charge.spent,
+      balance: charge.balance,
+      bytes,
+      detail: streamFailure,
+    });
   }
 }
 
@@ -1180,6 +1241,29 @@ export function createServer(config = readConfig()) {
          * set and are matched above, so what reaches here is the preview's
          * namespace — and a preview that renders is the whole point of the pane.
          */
+        /*
+         * A person's own runs, and one of them.
+         *
+         * Both answer only for the address the proxy vouched for: the owner is the
+         * filter, not a parameter, because a run id that another account can read
+         * by guessing is a run id that leaks what somebody was working on.
+         */
+        if (method === "GET" && url.pathname === "/api/runs") {
+          const email = identityOf(req, config);
+          if (email === null) return sendJson(res, 401, { error: "sign in to read your runs" });
+          const limit = Number(url.searchParams.get("limit") ?? "50");
+          const since = url.searchParams.get("since") ?? "";
+          const runs = listRuns(email, { file: config.runHistoryPath, limit, since });
+          return sendJson(res, 200, { email, count: runs.length, runs });
+        }
+        if (method === "GET" && url.pathname.startsWith("/api/runs/")) {
+          const email = identityOf(req, config);
+          if (email === null) return sendJson(res, 401, { error: "sign in to read your runs" });
+          const id = decodeURIComponent(url.pathname.slice("/api/runs/".length));
+          const run = findRun(email, id, { file: config.runHistoryPath });
+          if (run === null) return sendJson(res, 404, { error: "no such run" });
+          return sendJson(res, 200, { run });
+        }
         if ((method === "GET" || method === "HEAD") && looksLikePreviewAsset(url.pathname)) {
           const email = identityOf(req, config);
           if (email === null) return sendGate(res, req);

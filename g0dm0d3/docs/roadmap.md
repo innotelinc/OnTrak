@@ -48,13 +48,27 @@ never started shows a refund.
 
 ## 3. Next
 
-### 2.1 — Run history `[ ]`
+### 2.1 — Run history `[x]`
 
 **Goal:** a run is a thing you can find again.
 
-- `[ ]` A durable list of a person's runs with prompt, model, cost, duration and
-  the artifacts they produced.
-- `[ ]` Exit: a run from last week is inspectable without the browser tab.
+- `[x]` A durable list of a person's runs with prompt, model, cost, duration and
+  the artifacts they produced. `src/run-history.js` appends one JSON object per
+  run to `G0DM0D3_RUN_HISTORY` (default `/var/lib/g0dm0d3/runs.jsonl`) at every
+  exit the run route can take — `ran`, `stream_failed`, `refused`, `unavailable`,
+  `denied` — so a run that was refunded reads as costing nothing rather than as a
+  free success. `GET /api/runs` lists the caller's own runs newest first (with
+  `limit` and `since`), and `GET /api/runs/<id>` returns one.
+- `[x]` The owner is the filter, not a parameter: another account's run id reads as
+  absent (404) rather than forbidden, so a guessed id reveals nothing. The prompt is
+  kept — capped at 4,000 characters and flattened to one line — because it is the
+  thing a person searches by; a torn last line from a killed writer is skipped so
+  the runs before it survive.
+- `[x]` Exit: a run from last week is inspectable without the browser tab. Proven by
+  `test/run-history.test.js` (11 cases over the store: durability, ownership,
+  ordering, `since`, truncation, torn lines, clamping) and by the three route tests
+  in `test/app.test.js` (a served run appears with its cost and byte count, a
+  refunded run records zero, and no identity reads nothing).
 
 ### 2.2 — Replay & diff `[ ]`
 

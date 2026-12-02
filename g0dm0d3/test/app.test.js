@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
 import test from "node:test";
 
@@ -168,6 +169,12 @@ const config = {
   // makes the run route read `.length` of undefined before it ever reaches Genie.
   agentModel: "",
   agentFallbackModels: [],
+  /**
+   * A run history of the suite's own. `readConfig` puts this under
+   * `/var/lib/g0dm0d3`, and a test that wrote there would both pollute a real
+   * deployment's record and depend on being allowed to create it.
+   */
+  runHistoryPath: "/tmp/g0dm0d3-test-runs.jsonl",
 };
 process.env.CONTROL_PLANE_INTERNAL_URL = planeOrigin;
 process.env.CONTROL_INTERNAL_TOKEN = "plane-token";
@@ -188,6 +195,7 @@ test.after(() => {
 });
 
 test.beforeEach(() => {
+  fs.rmSync(config.runHistoryPath, { force: true });
   charges.length = 0;
   grants.length = 0;
   genieCalls.length = 0;
@@ -212,7 +220,6 @@ test.beforeEach(() => {
 });
 
 const headers = { "content-type": "application/json", "x-auth-request-email": "atheniq@innotel.us" };
-
 test("health answers without a session, because the portal's light is unauthenticated", async () => {
   const res = await fetch(`${base}/health`);
   assert.equal(res.status, 200);
@@ -947,4 +954,63 @@ test("a streamed studio chat arrives as OpenAI deltas, with the tool activity in
   assert.match(content, /✓ done/);
   assert.equal(frames.at(-1).choices[0].finish_reason, "stop");
   assert.equal(genieCalls.length, 1);
+});
+
+/**
+ * The history, through the server.
+ *
+ * The store has its own tests; this one exists for the seam that ties a run to a
+ * person — the receipt written at the end of the run route, and the two read
+ * routes refusing to answer for an address that does not own the run.
+ */
+test("a run that answered is in the caller's history, and only theirs", async () => {
+  const res = await fetch(`${base}/api/run`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ message: "why is the disk full?", runId: "run-history-0001" }),
+  });
+  assert.equal(res.status, 200);
+  await res.text();
+
+  const mine = await (await fetch(`${base}/api/runs`, { headers })).json();
+  assert.equal(mine.email, "atheniq@innotel.us");
+  const row = mine.runs.find((run) => run.runId === "run-history-0001");
+  assert.ok(row, "the run that just answered is in the list");
+  assert.equal(row.status, "ran");
+  assert.equal(row.credits, 1);
+  assert.equal(row.prompt, "why is the disk full?");
+  assert.ok(row.durationMs >= 0);
+  assert.equal(row.bytes > 0, true, "the row knows how much reached the browser");
+
+  const one = await (await fetch(`${base}/api/runs/run-history-0001`, { headers })).json();
+  assert.equal(one.run.runId, "run-history-0001");
+
+  // Somebody else's address reads an empty list, and the id reads as absent.
+  const other = { ...headers, "x-auth-request-email": "someone.else@innotel.us" };
+  const theirs = await (await fetch(`${base}/api/runs`, { headers: other })).json();
+  assert.deepEqual(theirs.runs, []);
+  const stolen = await fetch(`${base}/api/runs/run-history-0001`, { headers: other });
+  assert.equal(stolen.status, 404);
+});
+
+test("a run Genie refused is recorded as refused, and cost nothing", async () => {
+  genieReply = { status: 503, chunks: [], headers: { "content-type": "text/plain" } };
+  const res = await fetch(`${base}/api/run`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ message: "anything", runId: "run-history-0002" }),
+  });
+  assert.equal(res.status, 502);
+  await res.text();
+
+  const [row] = (await (await fetch(`${base}/api/runs`, { headers })).json()).runs
+    .filter((run) => run.runId === "run-history-0002");
+  assert.ok(row);
+  assert.equal(row.status, "refused");
+  assert.equal(row.credits, 0, "a refunded run did not cost the customer anything");
+});
+
+test("the history is not readable without an identity", async () => {
+  const res = await fetch(`${base}/api/runs`);
+  assert.equal(res.status, 401);
 });
