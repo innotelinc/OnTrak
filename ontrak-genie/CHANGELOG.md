@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.0 — 2026-12-02
+
+**CLI parity.** The terminal is no longer the second-class surface.
+
+- Propose-then-commit from the CLI: `genie changes` reads the pending change set,
+  `genie apply` commits it, `genie discard` drops it without writing a byte.
+- Sharing over the same API the console uses: `genie shares`, `genie share <chat>
+  <email>` (a row number from `genie sessions` works) and `genie unshare <id>`.
+- Web research as an agent tool (`web_search` / `web_fetch`) behind the same gate:
+  fetch is SSRF-aware (every resolved address and every redirect hop is checked,
+  the body is capped), search speaks Exa when `EXA_API_KEY` is set, and both ask
+  in `risky` and `all` because egress is what a hostile page can steer. The
+  terminal drives them through the approval queue it already had (`genie pending`,
+  `approve`, `deny`).
+
+Next: 2.2 per-account change sets, 2.3 fleet operations, 3.0 team-scale CodeOps.
+See [docs/roadmap.md](docs/roadmap.md).
+
 ## 2.0.0 — 2026-10-24
 
 The family re-baseline. Everything shipped through v1.0 — the console, tenancy,
