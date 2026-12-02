@@ -1,5 +1,32 @@
 # Changelog — OnTrak Sync
 
+## 2.1.0 — 2026-12-02
+
+**Approval workflows.** An approval is a decision with a shape, and the calendar
+decides when any decision may be acted on.
+
+- A maintenance calendar sits on top of the change freeze: `Policy.maintenance_windows`
+  is a list of named windows (`{name, start, end, weekdays, start_hour, end_hour}`)
+  and a configured calendar is an **allow-list** — a moment outside every window is
+  outside the calendar. The freeze says "these weeks we do not patch", the calendar
+  says "these are the windows we do", and both outrank `auto` in `Policy.action_for`
+  because a mode may only do what the operator said it may. A half-written or
+  backwards range, a weekday outside 0-6 and an equal start/end hour are all refused
+  in one pass, and an entry this code cannot read covers nothing rather than
+  everything — a typo must not authorise a 3am apply.
+- An approval is a record, not a status word: `findings` carries `approved_by`,
+  `approved_at`, `approval_expires_at` and `approval_reason` (additive columns, so a
+  deployed database migrates). Approving names the actor, stamps an expiry from
+  `Policy.approval_ttl_hours` (0 = never) at the moment of the decision, and an
+  approval with no named approver, an unreadable or lapsed expiry, or a missing
+  reason where the deployment requires one is refused with the sentence that says
+  which of those it is.
+- `apply_refusal` answers the calendar and the record together, so a route that
+  asked only one of them cannot be a way around the other.
+
+Next: 2.2 safe apply (canary → wave, rollback, blast-radius caps), 2.3 inventory
+depth, 2.4 per-team scope. See [docs/roadmap.md](docs/roadmap.md).
+
 ## 2.0.0 — 2026-10-24
 
 The family re-baseline. The scan → findings → apply console, the four honest
