@@ -1,5 +1,24 @@
 # Changelog — OnTrak Tix
 
+## 2.1.0 — 2026-12-02
+
+**Scale.** The milestone 2.0 named as "the only product with a measured failure
+against a stated target" is met, so it is released rather than left as shipped
+code with an open number.
+
+- The inbox worklist is paged at the database (`listTicketPage`): the filter is a
+  `WHERE`, the order an `ORDER BY`, the page a `LIMIT`, and the header's counts are
+  one `groupBy`. Measured on the 1M-ticket tenant: page p95 **50.3 ms**, counts
+  p95 **79.5 ms**, together **132.7 ms** — inside the 300 ms target.
+- The reference mark is held in a row (`TicketSequence`) instead of derived from
+  every reference already issued. Create p95 went to **357 ms** at 500 agents /
+  50,000 tickets, against 2,238 ms before the fix.
+- Both numbers and what they do not claim are recorded in
+  [docs/load-test.md](docs/load-test.md).
+
+Next: 2.2 availability (a write survives a node loss), 2.3 reporting at scale,
+2.4 config as code. See [ROADMAP.md](ROADMAP.md).
+
 ## 2.0.0 — 2026-10-24
 
 The family re-baseline. M0–M6 and every shipped part of M7 — assist, analytics,
