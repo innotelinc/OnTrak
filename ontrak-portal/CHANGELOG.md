@@ -1,5 +1,27 @@
 # Changelog — OnTrak Unity — the portal
 
+## 2.1.0 — 2026-12-02
+
+**Self-service requests and access reviews.** The portal is now where an access
+question starts, not only where a session starts.
+
+- `/request` lists the products a person's role does not cover and files a request
+  that carries the role wanted and the reason, through `POST /api/access/request`.
+  Asking for something already held, a product the portal does not front, or a role
+  that is not the family's is refused with the sentence that says why.
+- `POST /api/access/review` records an administrator's confirm or withdraw against a
+  named person. Only an ADMIN may review, nobody reviews their own access, and a
+  withdrawal needs a note the person can read.
+- Every decision is one append-only line under `ONTRAK_ACCESS_AUDIT`, naming the
+  actor, and every line says `appliedRoleChange: false`: the portal records the
+  decision and leaves the role to the product that owns it (Sync for a local role,
+  Cerulean for a mapped group).
+- The record is a file rather than a table, which keeps the portal stateless. A torn
+  last line is skipped on read.
+
+Next: 2.2 per-organisation branding, 3.0 the family's operating surface. See
+[docs/roadmap.md](docs/roadmap.md).
+
 ## 2.0.0 — 2026-10-24
 
 The family re-baseline. The SSO-only front door, role-scoped tiles, product health

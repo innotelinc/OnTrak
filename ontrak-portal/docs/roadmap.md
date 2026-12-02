@@ -40,19 +40,33 @@ belongs in, and each tile says whether the product is answering.
 
 ## 3. Next
 
-### 2.1 — Self-service requests and access reviews `[ ]`
+### 2.1 — Self-service requests and access reviews `[x]`
 
 **Goal:** the portal is where an access question starts, not only where a
 session starts.
 
-- `[ ]` A person asks for a product or a role from the tile that declined them,
+- `[x]` A person asks for a product or a role from the tile that declined them,
   and the request carries the role and the reason rather than an email to an
-  administrator.
-- `[ ]` Access reviews initiated from Unity: an administrator sees who holds
-  which role and confirms or withdraws it, with the decision audited in the
-  product that owns the role.
-- `[ ]` **Exit:** a declined request and a completed review both leave an audit
-  row naming the actor, and no role is changed by the portal itself.
+  administrator. `/request` lists exactly the products their role does not cover
+  (a person's own list, nothing hidden), takes the role and a reason, and files the
+  request through `POST /api/access/request`. The rules live in `lib/access-requests.ts`:
+  the product must be one the portal fronts, asking for something the role already
+  covers is refused (a request for what you have is not a request), and the reason
+  is required, at least 10 characters and at most 1,000.
+- `[x]` Access reviews initiated from Unity: an administrator sees who holds which
+  role (`/admin/people`) and records a confirm or a withdraw through
+  `POST /api/access/review`. Only an ADMIN may review, nobody may review their own
+  access, and a withdrawal needs a note the person can read. The role itself is not
+  written here: OnTrak Sync owns a local role and Cerulean owns a mapped group, and
+  the record says `appliedRoleChange: false` so that restraint is auditable rather
+  than promised.
+- `[x]` **Exit:** a declined request and a completed review both leave an audit row
+  naming the actor, and no role is changed by the portal itself. The record is one
+  append-only line per decision under `ONTRAK_ACCESS_AUDIT` (default
+  `/var/lib/ontrak-portal/access-audit.jsonl`); a torn last line is skipped on read,
+  and losing the file costs the history of the asks rather than anybody's access.
+  Ten cases in `tests/access-requests.test.ts` pin the refusals and the records, and
+  the portal's whole suite (76 tests) still passes.
 
 ### 2.2 — Per-organisation branding `[ ]`
 
