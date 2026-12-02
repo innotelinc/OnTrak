@@ -132,6 +132,7 @@ services:
     build:
       context: .
       target: builder
+    image: innotel/ontrak-training-migrate:${ONTRAK_TRAINING_MIGRATE_IMAGE_TAG:-main}
     command: npx prisma migrate deploy
     restart: "no"
     depends_on:
@@ -151,6 +152,11 @@ services:
       args:
         NEXT_PUBLIC_APP_NAME: ${NEXT_PUBLIC_APP_NAME:-OnTrak IT Support Training}
         NEXT_PUBLIC_ALLOW_SELF_REGISTRATION: ${NEXT_PUBLIC_ALLOW_SELF_REGISTRATION:-true}
+    # Tix, Sentinel and this app were the three products compose could only build,
+    # so `scripts/publish-images.sh` published images nothing referenced. Each now
+    # names the image it publishes, which is what lets a deployment pull a version
+    # instead of building one — the tag defaults to `main` exactly as it always did.
+    image: innotel/ontrak-training:${ONTRAK_TRAINING_IMAGE_TAG:-main}
     restart: unless-stopped
     depends_on:
       training-db:
@@ -257,6 +263,7 @@ services:
     build:
       context: .
       target: builder
+    image: innotel/ontrak-training-migrate:${ONTRAK_TRAINING_MIGRATE_IMAGE_TAG:-main}
     profiles: ["demo"]
     command: npm run setup
     restart: "no"
@@ -374,6 +381,7 @@ services:
     build:
       context: ontrak-tix
       target: builder
+    image: innotel/ontrak-tix-migrate:${ONTRAK_TIX_MIGRATE_IMAGE_TAG:-main}
     command: npx prisma db push
     restart: "no"
     depends_on:
@@ -390,6 +398,7 @@ services:
     build:
       context: ontrak-tix
       target: runner
+    image: innotel/ontrak-tix:${ONTRAK_TIX_IMAGE_TAG:-main}
     restart: unless-stopped
     depends_on:
       tix-db:
@@ -457,6 +466,7 @@ services:
     build:
       context: ontrak-tix
       target: builder
+    image: innotel/ontrak-tix-migrate:${ONTRAK_TIX_MIGRATE_IMAGE_TAG:-main}
     profiles: ["demo"]
     command: npm run setup
     restart: "no"
@@ -499,6 +509,7 @@ services:
     build:
       context: ontrak-sentinel
       target: builder
+    image: innotel/ontrak-sentinel-migrate:${ONTRAK_SENTINEL_MIGRATE_IMAGE_TAG:-main}
     command: npx prisma migrate deploy
     restart: "no"
     depends_on:
@@ -517,6 +528,7 @@ services:
     build:
       context: ontrak-sentinel
       target: runner
+    image: innotel/ontrak-sentinel:${ONTRAK_SENTINEL_IMAGE_TAG:-main}
     command: node --import tsx scripts/signing-key.ts
     restart: "no"
     environment:
@@ -531,6 +543,7 @@ services:
     build:
       context: ontrak-sentinel
       target: runner
+    image: innotel/ontrak-sentinel:${ONTRAK_SENTINEL_IMAGE_TAG:-main}
     restart: unless-stopped
     depends_on:
       sentinel-db:
