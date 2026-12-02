@@ -1,0 +1,86 @@
+id: m365-channel-drift
+title: "One desk is on a different Office build from everybody else"
+category: software
+platform: windows
+workload: m365-apps-on-win11
+difficulty: 2
+minutes: 25
+pass_score: 80
+tags: [microsoft-365, click-to-run, updates, microsoft-server, level-2]
+requires_internet: false
+
+ticket:
+  from: "Sam Okonjo (Sales)"
+  system: "DESK-114 (Windows 11, Microsoft 365 Apps)"
+  priority: "Medium"
+  channel: "Email"
+  reported: "Since the last update"
+  form:
+    title: Incident write-up — Office behaviour differs on one desk
+    intro: >
+      Sam's Word behaves differently from everybody else's: a feature the team uses
+      daily is missing and the version string does not match. Put the desk back on the
+      fleet's channel and explain how it drifted.
+    weight: 30
+    fields:
+      - id: symptom
+        label: What you observed
+        kind: textarea
+        weight: 20
+        min_words: 8
+      - id: root_cause
+        label: Root cause
+        kind: textarea
+        weight: 30
+        min_words: 6
+        any_of: [channel, Insider, build, update, Preview, deployment]
+        hint: "The version string names the channel. Compare it with a working desk."
+      - id: action
+        label: What you changed
+        kind: textarea
+        weight: 25
+        min_words: 8
+        any_of: [MonthlyEnterprise, configuration.xml, setup.exe, channel, updates]
+      - id: verification
+        label: How you proved it is back on the fleet's build
+        kind: textarea
+        weight: 25
+        min_words: 6
+        any_of: [CDNBaseUrl, VersionToReport, channel, MonthlyEnterprise, Word]
+
+briefing: |
+  The fleet runs Microsoft 365 Apps on the **Monthly Enterprise Channel**, installed
+  by the Office Deployment Tool with updates disabled after the build. DESK-114 is on
+  a different channel and has started updating itself.
+
+  Useful commands:
+
+  * (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration') | Format-List *
+  * 'C:\ProgramData\OnTrak\odt\setup.exe' /configure configuration.xml
+  * Get-Service ClickToRunSvc
+
+objectives:
+  - id: channel-restored
+    text: "The desk is back on the Monthly Enterprise Channel"
+    weight: 35
+    critical: true
+    hint: "CDNBaseUrl is the channel, in so many words."
+  - id: updates-disabled
+    text: "Automatic updates are off again, so the build does not drift mid-scenario"
+    weight: 20
+    hint: "<Updates Enabled=\"FALSE\"> in configuration.xml, then re-run /configure."
+  - id: service-running
+    text: "The Click-to-Run service is running"
+    weight: 15
+  - id: word-present
+    text: "Word is installed and starts from the fleet's build"
+    weight: 30
+    critical: true
+    hint: "Test-Path 'C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE' and check VersionToReport."
+
+hints:
+  - "Read the Configuration key before changing anything: it names both the channel and the build."
+  - "Re-running the ODT with the fleet's configuration.xml fixes the channel; a manual registry edit leaves the updater confused."
+  - "Disabling updates is part of the fleet build, not a workaround."
+
+reset_notes: "Reset points Click-to-Run at the Insider channel and re-enables updates."

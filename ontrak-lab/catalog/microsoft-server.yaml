@@ -62,7 +62,7 @@ entries:
     support: extended
     requires: [win2019]
     media: {source: operator, kind: iso, filename: exchange2019.iso}
-    install: {recipe: manual, builder: manual}
+    install: {recipe: iso-unattended, builder: answer-file}
     automation: winrm-ps51
     resources: {cpu: 4, memory: 16GiB, disk: 120GiB}
     tags: [mail, identity-dependent, common]
@@ -103,7 +103,7 @@ entries:
     support: extended
     requires: [win2022]
     media: {source: operator, kind: iso, filename: sql2022.iso}
-    install: {recipe: manual, builder: manual}
+    install: {recipe: iso-unattended, builder: answer-file}
     automation: winrm-ps51
     resources: {cpu: 4, memory: 16GiB, disk: 120GiB}
     tags: [database, current]
@@ -140,7 +140,7 @@ entries:
     support: extended
     requires: [win2019]
     media: {source: operator, kind: iso, filename: sharepoint2019.iso}
-    install: {recipe: manual, builder: manual}
+    install: {recipe: iso-unattended, builder: answer-file}
     automation: winrm-ps51
     resources: {cpu: 4, memory: 16GiB, disk: 140GiB}
     tags: [collaboration, common]
@@ -164,7 +164,7 @@ entries:
     support: extended
     requires: [win11-24h2]
     media: {source: operator, kind: archive, filename: m365-apps-enterprise.zip}
-    install: {recipe: manual, builder: manual}
+    install: {recipe: archive-unattended, builder: answer-file}
     automation: agent
     resources: {cpu: 4, memory: 8GiB, disk: 64GiB}
     tags: [productivity, current, common]

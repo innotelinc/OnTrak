@@ -1,0 +1,90 @@
+id: sp-site-collection-broken
+title: "The intranet site collection lost its administrator"
+category: software
+platform: windows
+workload: sharepoint2019-on-win2019
+difficulty: 3
+minutes: 30
+pass_score: 80
+tags: [sharepoint, site-collection, permissions, microsoft-server, level-3]
+requires_internet: false
+
+ticket:
+  from: "Lena Fischer (Communications)"
+  system: "SP-01 (SharePoint Server 2019)"
+  priority: "High"
+  channel: "Walk-up"
+  reported: "Since the site owner left on Friday"
+  form:
+    title: Incident write-up — intranet unmanageable
+    intro: >
+      The intranet is still up and people can read it, but nobody can change anything:
+      the site owner's account was removed when they left. Get it manageable again and
+      write down what was wrong.
+    weight: 30
+    fields:
+      - id: symptom
+        label: What you observed
+        kind: textarea
+        weight: 15
+        min_words: 8
+      - id: root_cause
+        label: Root cause
+        kind: textarea
+        weight: 30
+        min_words: 6
+        any_of: [site collection administrator, owner, removed, deleted, permission, app pool]
+        hint: "A site collection without an administrator is not locked — it is unmanageable, which looks similar and is not the same."
+      - id: action
+        label: What you changed
+        kind: textarea
+        weight: 30
+        min_words: 8
+        any_of: [Set-SPSiteAdministration, site collection administrator, owner, app pool, Start, iisreset]
+      - id: verification
+        label: How you proved it is manageable
+        kind: textarea
+        weight: 25
+        min_words: 6
+        any_of: [Get-SPSite, owner, administrator, browse, HTTP 200, responded]
+
+briefing: |
+  SP-01 hosts the intranet at http://sharepoint.ontrak.lab. Two things are wrong
+  after the site owner's departure:
+
+  * the site collection has no administrator who still exists;
+  * its application pool was left stopped by whoever tried to fix it first.
+
+  Useful commands (SharePoint Management Shell):
+
+  * Get-SPSite -Limit All | Format-List Url, Owner, SecondaryContact
+  * Get-SPSiteAdministration http://sharepoint.ontrak.lab
+  * Set-SPSiteAdministration -Identity http://sharepoint.ontrak.lab -OwnerAlias 'ONTRAK\Administrator'
+  * Get-SPServiceApplicationPool / Start-SPServiceInstance
+
+objectives:
+  - id: farm-online
+    text: "The farm is online"
+    weight: 15
+    critical: true
+  - id: site-responds
+    text: "The intranet answers over HTTP"
+    weight: 20
+    critical: true
+    hint: "Invoke-WebRequest http://sharepoint.ontrak.lab — a stopped app pool answers nothing."
+  - id: administrator-restored
+    text: "The site collection has a live administrator again"
+    weight: 40
+    critical: true
+    hint: "Set-SPSiteAdministration keeps the collection; New-SPSite would replace it, which is not the ticket."
+  - id: permissions-intact
+    text: "Existing members still have their access"
+    weight: 25
+    hint: "Get-SPUser -Web http://sharepoint.ontrak.lab — a rebuilt collection loses them, which is why the fix is not a rebuild."
+
+hints:
+  - "Owner and SecondaryContact are two separate fields and both can be dangling."
+  - "The app pool is a service instance, not the farm: the farm reads Online while the site answers nothing."
+  - "Do not delete and recreate the collection — the members are the thing you must not lose."
+
+reset_notes: "Reset clears the site collection administrator and stops the web application's app pool."

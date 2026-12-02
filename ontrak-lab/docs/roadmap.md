@@ -108,11 +108,40 @@ scenario end to end, then size the pool.
 
 ## 2.x — Next
 
-### 2.1 — Microsoft products beyond Office `[ ]`
+### 2.1 — Microsoft products beyond Office `[x]`
 1. **Exchange Server, SQL Server, SharePoint and Microsoft 365 Apps** in more fidelity.
-   The catalog shape already supports it — a product entry names the OS it is
-   layered onto — but each needs a build recipe worth trusting. **Exit:** each has a
-   build recipe and one graded scenario.
+   The catalog shape already supported it — a product entry names the OS it is
+   layered onto — but every entry ended at `builder: manual`, which was an honest
+   marker that the build was still somebody's afternoon. **Done:**
+
+   * A **build recipe** per product under `infra/windows/products/<id>/`: the media it
+     needs (named by catalog entry, never by where an operator keeps a file), the
+     answer file or script that installs it unattended, the steps in the order they
+     must happen, the PowerShell probe that proves the build worked, and the limits
+     it deliberately has. Exchange installs by `/mode:install` switch, SQL Server by
+     `ConfigurationFile.ini`, SharePoint by `config.xml` plus `psconfig`, and Microsoft
+     365 Apps by the Office Deployment Tool's `configuration.xml`.
+   * The catalog entries now say `recipe: iso-unattended` (or `archive-unattended`
+     for the Click-to-Run media) with `builder: answer-file`, and `src` validation for
+     the new recipe value lives in `ontrak/catalog.py`.
+   * `ontrak/recipes.py` loads and validates them, and `tests/test_recipes.py` is the
+     part that makes the claim honest: every `applies_to` resolves to a real entry,
+     every named answer file exists, the required steps are present, a covered entry no
+     longer says "manual", and every recipe has a scenario naming one of its entries.
+   * One **graded scenario** per product, each with its own fault and four weighted
+     objectives: `ex-mail-flow-broken` (a connector pointing at a decommissioned relay
+     and transport stopped), `sql-database-offline` (a database left in RESTORING and a
+     dynamic TCP port), `sp-site-collection-broken` (a dangling site-collection
+     administrator and a stopped app pool, with members that must survive), and
+     `m365-channel-drift` (a desk on the Insider channel with updates re-enabled).
+   * **Exit:** each has a build recipe and one graded scenario — `pytest` reports 12
+     recipe cases and the scenario, ticket-rubric and lesson-link validators all pass
+     over the four new scenarios.
+
+   **What this does not claim:** the recipes have not been run against real Windows
+   media on a build host. They are validated structurally and by the range's own
+   loaders; the first real build is the operator's to run, and `known_limits` in each
+   recipe names what it will and will not produce.
 
 ### 2.2 — Cloud identity beyond the simulation `[ ]`
 2. **A tenant sandbox for Entra ID / Microsoft 365.** The identity family runs

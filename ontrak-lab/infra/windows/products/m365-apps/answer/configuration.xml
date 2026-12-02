@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Office Deployment Tool configuration for the range's Microsoft 365 Apps guest.
+
+  Monthly Enterprise Channel on purpose: it is the channel a business supports, and
+  a scenario that asks "why is this machine on a different build" only has a right
+  answer if the intended channel is written down somewhere.
+-->
+<Configuration ID="ontrak-lab-m365-apps">
+  <Add OfficeClientEdition="64" Channel="MonthlyEnterprise" MigrateArch="TRUE">
+    <Product ID="O365ProPlusRetail">
+      <Language ID="en-us" />
+      <ExcludeApp ID="Groove" />
+      <ExcludeApp ID="Lync" />
+      <ExcludeApp ID="Teams" />
+      <ExcludeApp ID="Bing" />
+    </Product>
+  </Add>
+  <!-- The build installs from the cached media; a guest with no internet must still install. -->
+  <Property Name="SharedComputerLicensing" Value="0" />
+  <Property Name="PinIconsToTaskbar" Value="FALSE" />
+  <Property Name="DeviceBasedLicensing" Value="0" />
+  <Property Name="SCLCacheOverride" Value="0" />
+  <Property Name="FORCEAPPSHUTDOWN" Value="TRUE" />
+  <Updates Enabled="FALSE" UpdatePath="" />
+  <Display Level="None" AcceptEULA="TRUE" />
+  <Logging Level="Standard" Path="C:\ProgramData\OnTrak\logs" />
+  <RemoveMSI />
+</Configuration>

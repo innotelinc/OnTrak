@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SharePoint Server 2019 unattended config.
+
+  Two decisions are the reason this exists rather than a click-through: a
+  single-server role (the range has one guest), and Search installed but not
+  started — the service application set the scenarios use is created afterwards by
+  the install script, because `psconfig` cannot create it.
+-->
+<Configuration>
+  <Package Id="Microsoft SharePoint Server 2019">
+    <Setting Id="SERVERROLE" Value="SINGLESERVER" />
+    <Setting Id="USINGUIINSTALLMODE" Value="0" />
+    <Setting Id="SETUP_REBOOT" Value="Never" />
+    <Setting Id="REBOOT" Value="ReallySuppress" />
+    <Setting Id="OFFICESERVERPREMIUM" Value="1" />
+    <Setting Id="SQLSVRINSTALL" Value="0" />
+    <Setting Id="CENTRALADMIN" Value="1" />
+    <Setting Id="INDICATEPROGRESS" Value="0" />
+    <Setting Id="SQMOPTIN" Value="0" />
+    <Setting Id="SampleData" Value="0" />
+    <Display Level="None" CompletionMessage="No" />
+  </Package>
+  <Logging Type="verbose" Path="%temp%" Template="SharePoint Server Setup(*).log" />
+  <!--
+    No product key here: setup takes /pidkey on the command line, and
+    Install-SharePoint.ps1 passes it from ONTRAK_SP_PIDKEY so no licence key is
+    ever committed.
+  -->
+</Configuration>

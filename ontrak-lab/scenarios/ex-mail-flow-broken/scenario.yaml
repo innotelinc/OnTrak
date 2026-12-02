@@ -1,0 +1,93 @@
+id: ex-mail-flow-broken
+title: "Mail stops leaving the building after a firewall change"
+category: software
+platform: windows
+workload: exchange2019-on-win2019
+difficulty: 3
+minutes: 35
+pass_score: 80
+tags: [exchange, mail-flow, transport, microsoft-server, level-3]
+requires_internet: false
+
+ticket:
+  from: "Marcus Bell (Operations)"
+  system: "EXCH-01 (Exchange Server 2019)"
+  priority: "High"
+  channel: "Phone"
+  reported: "Since the firewall change last night"
+  form:
+    title: Incident write-up — outbound mail queued
+    intro: >
+      Nobody outside the company has had an email since last night, and the queue is
+      growing. Find out why mail is not leaving, fix it, and write it up so the next
+      person does not start from the beginning.
+    weight: 30
+    fields:
+      - id: symptom
+        label: What you observed
+        kind: textarea
+        weight: 20
+        min_words: 8
+        placeholder: "What the queue looked like, and what the connector said."
+      - id: root_cause
+        label: Root cause
+        kind: textarea
+        weight: 25
+        min_words: 6
+        any_of: [smarthost, connector, firewall, relay, transport, address space]
+        hint: "The queue is not the problem — it is where the queue is trying to go."
+      - id: action
+        label: What you changed
+        kind: textarea
+        weight: 35
+        min_words: 8
+        any_of: [Send Connector, Set-SendConnector, smarthost, restart, transport, relay]
+      - id: verification
+        label: How you proved mail moves again
+        kind: textarea
+        weight: 20
+        min_words: 6
+        any_of: [queue, Get-Queue, Test-Mailflow, delivered, message tracking]
+
+briefing: |
+  EXCH-01 relays all outbound mail through the site's smarthost. After last night's
+  firewall change, nothing leaves: the transport service is running, the queue is
+  filling, and the only clue is in the connector's configuration.
+
+  Useful commands:
+
+  * Get-SendConnector | Format-List Name, AddressSpaces, SmartHosts, Enabled
+  * Get-Queue | Format-Table Identity, Status, MessageCount
+  * Test-Mailflow -TargetEmailAddress you@ontrak.lab
+  * Get-TransportService | Format-List Name, Status
+
+  The approved relay is `smtp.ontrak.lab` on port 25. Do not open anything outbound
+  directly: the firewall only permits the relay.
+
+objectives:
+  - id: transport-running
+    text: "The Transport service is running"
+    weight: 15
+    critical: true
+    hint: "Get-Service MSExchangeTransport — a relay fix does nothing while the service is stopped."
+  - id: connector-target
+    text: "The send connector points at the approved relay, smtp.ontrak.lab:25"
+    weight: 30
+    critical: true
+    hint: "Set-SendConnector -Identity 'Outbound to Internet' -SmartHosts smtp.ontrak.lab -SmartHostsPort 25"
+  - id: queue-draining
+    text: "The queue is empty or draining, not growing"
+    weight: 25
+    hint: "Get-Queue — a fixed connector still shows a backlog until transport retries."
+  - id: mailflow-test
+    text: "Test-Mailflow reports the message delivered"
+    weight: 30
+    critical: true
+    hint: "Test-Mailflow -TargetEmailAddress postmaster@ontrak.lab"
+
+hints:
+  - "Read the queue first: its LastError names the host it cannot reach."
+  - "The connector's SmartHosts value is the one thing the firewall change touched."
+  - "After fixing the connector, restart transport once so the queue retries immediately."
+
+reset_notes: "Reset restores the connector's smarthost to the decommissioned relay and stops transport."

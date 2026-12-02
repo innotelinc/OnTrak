@@ -1,0 +1,90 @@
+id: sql-database-offline
+title: "The reporting database will not come online"
+category: software
+platform: windows
+workload: sql2022-on-win2022
+difficulty: 3
+minutes: 30
+pass_score: 80
+tags: [sql-server, database, recovery, microsoft-server, level-3]
+requires_internet: false
+
+ticket:
+  from: "Priya Raman (Finance reporting)"
+  system: "SQL-01 (SQL Server 2022)"
+  priority: "High"
+  channel: "Chat"
+  reported: "After the storage team's maintenance window"
+  form:
+    title: Incident write-up — reporting database offline
+    intro: >
+      The nightly report has failed two nights running. The server answers, the other
+      databases are fine, and one database is not. Restore service and explain what
+      happened.
+    weight: 30
+    fields:
+      - id: symptom
+        label: What you found
+        kind: textarea
+        weight: 15
+        min_words: 8
+      - id: root_cause
+        label: Root cause
+        kind: textarea
+        weight: 30
+        min_words: 6
+        any_of: [restoring, offline, recovery, restore, auto-close, pending, attach]
+        hint: "SELECT name, state_desc FROM sys.databases — the state is the whole story."
+      - id: action
+        label: What you did about it
+        kind: textarea
+        weight: 30
+        min_words: 8
+        any_of: [RESTORE WITH RECOVERY, ALTER DATABASE, ONLINE, recovery, restore]
+      - id: verification
+        label: How you proved the report can read it
+        kind: textarea
+        weight: 25
+        min_words: 6
+        any_of: [ONLINE, select, query, report, sys.databases]
+
+briefing: |
+  SQL-01 holds four databases. `ReportWarehouse` is the one Finance reads, and it is
+  the only one not online. Storage replaced a LUN last night and the restore that
+  followed was interrupted.
+
+  Useful queries (sqlcmd -S localhost -E):
+
+  * SELECT name, state_desc, user_access_desc FROM sys.databases
+  * RESTORE DATABASE ReportWarehouse WITH RECOVERY
+  * SELECT TOP (1) * FROM ReportWarehouse.dbo.FactSales
+
+  The TCP port has also been moved by whoever touched the box; clients connect on
+  1433 and nothing else.
+
+objectives:
+  - id: service-running
+    text: "The SQL Server service is running"
+    weight: 15
+    critical: true
+  - id: database-online
+    text: "ReportWarehouse is ONLINE and readable"
+    weight: 35
+    critical: true
+    hint: "A database left in RESTORING only needs WITH RECOVERY; a database in RECOVERY_PENDING needs its files."
+  - id: tcp-port
+    text: "The instance listens on TCP 1433"
+    weight: 20
+    hint: "SuperSocketNetLib\\Tcp\\IPAll — TcpPort 1433 and TcpDynamicPorts empty."
+  - id: query-works
+    text: "A query against FactSales returns rows"
+    weight: 30
+    critical: true
+    hint: "SELECT COUNT(*) FROM ReportWarehouse.dbo.FactSales"
+
+hints:
+  - "state_desc is one word and it decides everything: RESTORING is recoverable, RECOVERY_PENDING usually is not."
+  - "WITH RECOVERY is the last restore step; a restore that was interrupted never ran it."
+  - "Clients time out on 1433 if someone left a dynamic port configured."
+
+reset_notes: "Reset returns the database to RESTORING and sets a dynamic TCP port."

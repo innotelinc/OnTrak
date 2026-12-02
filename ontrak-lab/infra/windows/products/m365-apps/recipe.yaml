@@ -1,0 +1,44 @@
+# Microsoft 365 Apps for enterprise — build recipe
+#
+# The Click-to-Run platform is installed by the Office Deployment Tool from an XML
+# file, which makes it the most automatable of the four and the one most often
+# installed wrong: a machine pointed at the wrong update channel behaves correctly
+# and differently from every other machine in the room.
+id: m365-apps
+product: Microsoft 365 Apps for enterprise
+applies_to: [m365-apps-on-win11, m365-apps-enterprise-on-win11]
+requires: [win11-24h2]
+
+media:
+  - {catalog_entry: m365-apps-on-win11, filename: m365-apps-c2r.zip}
+  - {catalog_entry: m365-apps-enterprise-on-win11, filename: m365-apps-enterprise.zip}
+
+answer:
+  script: answer/Install-M365Apps.ps1
+  file: answer/configuration.xml
+  timeout_minutes: 45
+
+steps:
+  - id: unpack-odt
+    what: Unpack the Office Deployment Tool from the operator's archive.
+    proof: "Test-Path 'C:\\ProgramData\\OnTrak\\odt\\setup.exe'"
+  - id: download
+    what: "setup.exe /download — the only step that needs egress, and it is cached on the media."
+    proof: "Test-Path 'C:\\ProgramData\\OnTrak\\odt\\Office'"
+  - id: install
+    what: "setup.exe /configure with the answer file (Monthly Enterprise Channel, no Teams personal)."
+    proof: "Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Office\\ClickToRun\\Configuration' -Name VersionToReport"
+  - id: verify
+    what: Confirm the channel and that a document can be created by the shared automation.
+    proof: "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Office\\ClickToRun\\Configuration').CDNBaseUrl"
+
+verify:
+  - "(Get-Service ClickToRunSvc).Status -eq 'Running'"
+  - "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Office\\ClickToRun\\Configuration' -ErrorAction SilentlyContinue).VersionToReport -ne $null"
+  - "Test-Path 'C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE'"
+
+known_limits:
+  - "A subscription licence is not activated by the build. Scenarios work against the unlicensed
+     product's own settings (channels, policies, add-ins), which is what a desk actually supports."
+  - "Update checks are disabled at build time so a guest does not pull a new build mid-scenario."
+  - "No Teams: the scenario set is Word/Excel/Outlook deployment, not collaboration."

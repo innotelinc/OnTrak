@@ -128,7 +128,7 @@ AUTOMATION_LEVELS = {
 }
 
 VALID_KINDS = {"vm", "container"}
-VALID_RECIPES = {"iso-unattended", "image-alias", "container-image", "manual"}
+VALID_RECIPES = {"iso-unattended", "archive-unattended", "image-alias", "container-image", "manual"}
 
 
 class CatalogError(RuntimeError):
@@ -500,9 +500,9 @@ class Catalog:
                 problems.append(f"{prefix} install.recipe image-alias needs install.alias")
             if entry.recipe == "container-image" and entry.kind != "container":
                 problems.append(f"{prefix} container-image recipe requires kind: container")
-            if entry.recipe == "iso-unattended" and not entry.install.get("builder"):
+            if entry.recipe in {"iso-unattended", "archive-unattended"} and not entry.install.get("builder"):
                 problems.append(
-                    f"{prefix} iso-unattended needs install.builder (how the ISO is turned into an image)"
+                    f"{prefix} {entry.recipe} needs install.builder (how the media is turned into an image)"
                 )
             if entry.kind == "container" and entry.automation in {"winrm-ps51", "winrm-ps2", "agent"}:
                 problems.append(

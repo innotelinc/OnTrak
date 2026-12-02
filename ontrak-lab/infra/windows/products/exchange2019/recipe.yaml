@@ -1,0 +1,53 @@
+# Exchange Server 2019 — build recipe
+#
+# This is the half the catalog was missing: `microsoft-server.yaml` has described
+# the platform since 2.0, and every entry ended at `builder: manual` — an honest
+# marker that turning two ISOs into a guest was still the operator's job. A recipe
+# is that job written down: what media is needed, what the unattended answer does,
+# what proves the install worked, and what it deliberately does not do.
+#
+# Read by `ontrak/recipes.py`, which validates it against the catalog (the base the
+# entry requires, the media the entry declares) and by the range's builder.
+id: exchange2019
+product: Microsoft Exchange Server 2019
+applies_to: [exchange2019-on-win2019]
+requires: [win2019]
+
+media:
+  # The Exchange ISO is never redistributed; the operator supplies it. The Unified
+  # Communications Managed API runtime Exchange needs lives in that ISO's
+  # `UCMARedist` folder, so this is the only file a build has to find.
+  - {catalog_entry: exchange2019-on-win2019, filename: exchange2019.iso}
+
+answer:
+  # One script, because Exchange 2019 has no answer file: `/mode:install` plus the
+  # role list *is* the unattended interface, and the switches are the contract.
+  script: answer/Install-Exchange.ps1
+  timeout_minutes: 90
+
+steps:
+  - id: prerequisites
+    what: Install the UCMA runtime from the media's UCMARedist folder, plus the Windows features Exchange requires (RSAT, .NET 4.8, IIS).
+    proof: "Get-WindowsFeature NET-Framework-45-Core, Web-Server | Where-Object Installed -ne $true"
+  - id: prepare-schema
+    what: "/PrepareSchema, /PrepareAD and /PrepareDomain, in that order, as a schema admin."
+    proof: "Get-ADObject -SearchBase (Get-ADRootDSE).schemaNamingContext -Filter 'name -eq ms-Exch-Schema-Version-Pt'"
+  - id: install
+    what: Run the unattended install for Mailbox and Client Access, with the license terms accepted.
+    proof: "Get-ExchangeServer | Select-Object Name, Edition, AdminDisplayVersion"
+  - id: verify
+    what: Start the transport and mailbox services and prove a mailbox can be created.
+    proof: "Get-Service MSExchangeTransport, MSExchangeIS | Where-Object Status -ne 'Running'"
+
+verify:
+  # The probe a range runs after the build. Each line is a PowerShell expression
+  # that must be truthy; the first one that is not is the failure the operator reads.
+  - "Test-Path 'C:\\Program Files\\Microsoft\\Exchange Server\\V15\\Bin\\Setup.exe'"
+  - "(Get-Service MSExchangeIS).Status -eq 'Running'"
+  - "(Get-ExchangeServer).Name -ne $null"
+
+known_limits:
+  - "Exchange 2019 refuses to install on Server Core; the guest must be the Desktop Experience."
+  - "Schema preparation needs a domain the range does not build. The recipe runs against the
+     lab's own forest (`ontrak.lab`) and the AD preparation steps are idempotent."
+  - "No internet access is required after the media is attached; the recipe never downloads."

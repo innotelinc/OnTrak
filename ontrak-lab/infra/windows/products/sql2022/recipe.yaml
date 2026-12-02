@@ -1,0 +1,42 @@
+# SQL Server 2022 — build recipe
+#
+# SQL Server's unattended interface *is* an answer file, so this recipe is mostly
+# the ini beside it. What the ini cannot say — attach the media, pick the edition,
+# and prove the instance answers on the port a learner will use — is here.
+id: sql2022
+product: Microsoft SQL Server 2022
+applies_to: [sql2022-on-win2022]
+requires: [win2022]
+
+media:
+  - {catalog_entry: sql2022-on-win2022, filename: sql2022.iso}
+
+answer:
+  # `/ConfigurationFile` with `/IACCEPTSQLSERVERLICENSETERMS` is the whole interface.
+  script: answer/Install-SqlServer.ps1
+  file: answer/ConfigurationFile.ini
+  timeout_minutes: 60
+
+steps:
+  - id: attach-media
+    what: Attach the SQL Server ISO and locate setup.exe on it.
+    proof: "Test-Path 'D:\\setup.exe'"
+  - id: install
+    what: Run setup with the answer file (mixed-mode auth, a named instance, TCP on 1433).
+    proof: "Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.MSSQLSERVER\\MSSQLServer\\' -Name CurrentVersion"
+  - id: enable-tcp
+    what: Make sure TCP/IP is enabled and the port is fixed, because a learner's client will not guess.
+    proof: "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Microsoft SQL Server\\MSSQL16.MSSQLSERVER\\MSSQLServer\\SuperSocketNetLib\\Tcp\\IPAll').TcpPort"
+  - id: verify
+    what: Run a query through sqlcmd against localhost and check the version string.
+    proof: "sqlcmd -S localhost -E -Q 'SELECT @@VERSION' -h -1"
+
+verify:
+  - "(Get-Service MSSQLSERVER).Status -eq 'Running'"
+  - "@(Get-SqlDatabase -ServerInstance localhost -ErrorAction SilentlyContinue).Count -ge 4"
+  - "Test-NetConnection -ComputerName localhost -Port 1433 -InformationLevel Quiet"
+
+known_limits:
+  - "The answer file names a fixed SA password; the builder replaces it from the range's secret store before running setup."
+  - "SQL Server 2022 requires .NET 4.8 and a reboot-free install only on a clean image — the base is the catalog's win2022, which already meets it."
+  - "No PolyBase, Machine Learning Services or Full-Text: the graded scenarios are database administration, not analytics."

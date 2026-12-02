@@ -159,7 +159,7 @@ entries:
       kind: archive
       filename: m365-apps-c2r.zip
       notes: Deployment Tool download from your tenant; OnTrak never fetches it.
-    install: {recipe: manual, builder: manual}
+    install: {recipe: archive-unattended, builder: answer-file}
     device_profile: modern
     automation: agent
     resources: {cpu: 4, memory: 8GiB, disk: 64GiB}

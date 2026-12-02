@@ -1,0 +1,45 @@
+# SharePoint Server 2019 — build recipe
+#
+# SharePoint is the one of the four that cannot be installed by a single command:
+# the prerequisites installer downloads from the internet unless every prerequisite
+# is staged first. The recipe stages them, runs the config, then creates a farm —
+# because a farm that is installed but not created has nothing to administer.
+id: sharepoint2019
+product: Microsoft SharePoint Server 2019
+applies_to: [sharepoint2019-on-win2019]
+requires: [win2019]
+
+media:
+  - {catalog_entry: sharepoint2019-on-win2019, filename: sharepoint2019.iso}
+  # The prerequisite installer refuses to run offline without these staged in
+  # `prerequisiteinstallerfiles\`; they come from the operator with the ISO.
+  - {catalog_entry: sharepoint2019-on-win2019, filename: sharepoint2019-prerequisites.iso}
+
+answer:
+  script: answer/Install-SharePoint.ps1
+  file: answer/config.xml
+  timeout_minutes: 90
+
+steps:
+  - id: prerequisites
+    what: Install the prerequisites from the local folder, never from the internet.
+    proof: "Test-Path 'C:\\Program Files\\Microsoft Office Server\\root\\bin\\psconfig.exe'"
+  - id: install
+    what: Run setup.exe /config with the answer file (single-server farm, no Search on the first node).
+    proof: "Get-SPServer -ErrorAction SilentlyContinue"
+  - id: farm
+    what: "psconfig -cmd configdb create, then a service application set the scenario uses."
+    proof: "Get-SPFarm | Select-Object Status"
+  - id: verify
+    what: Create the site collection the graded scenario administers, and prove it answers.
+    proof: "Get-SPSite -Limit All | Measure-Object | Select-Object -ExpandProperty Count"
+
+verify:
+  - "Test-Path 'C:\\Program Files\\Microsoft Office Server\\root\\bin\\psconfig.exe'"
+  - "(Get-SPFarm).Status -eq 'Online'"
+  - "@(Get-SPSite -Limit All).Count -ge 1"
+
+known_limits:
+  - "Single-server farm only. A real deployment splits roles; a training range does not have the RAM."
+  - "No Office Online Server, no hybrid, no inbound mail. The scenarios are farm and site-collection administration."
+  - "Prerequisites are staged from media because a range has no internet; the recipe fails loudly rather than downloading."
