@@ -37,14 +37,31 @@ exactly one credit spent and the ledger row naming the project.
 
 ## 3. Next
 
-### 2.1 — Evidence export `[ ]`
+### 2.1 — Evidence export `[x]`
 
 **Goal:** the analysis leaves the building.
 
-- `[ ]` Export a signed assurance packet: report, tool transcript, artefact hashes
+- `[x]` Export a signed assurance packet: report, tool transcript, artefact hashes
   and the model/agent identity, in the family's shared packet format.
-- `[ ]` Exit: a packet verifies without the console, by the same verifier Tix and
-  Sentinel packets use.
+  `src/engineer-packet.ts` builds it in the envelope Tix and Sentinel already emit —
+  canonical JSON, SHA-256 over the content and again over the record (content minus
+  `audit`), HMAC-SHA256 over the content digest — with kind
+  `ontrak-engineer-analysis`. The record is the claim (project, agent, model, the
+  credit, the report, the artifact hashes); the tool transcript lives in `audit`, so
+  a reviewer re-reading it cannot quietly change what the report attests to.
+- `[x]` Artifacts are named and hashed, never embedded: a path must stay inside the
+  project (absolute, `..` and control characters are refused, and one path cannot be
+  claimed twice), so a packet stays mailable and still lets a reviewer check the copy
+  they hold.
+- `[x]` Exit: a packet verifies without the console, by the same verifier Tix and
+  Sentinel packets use. `scripts/verify-packet.ts` learned the kind and names the
+  project, the analyst, the model and the artifact count; run against a packet this
+  module signed it answers `VERIFIED … the analysis packet is intact.` (exit 0), and
+  against the same packet with one word of the report changed it answers
+  `FAILED — The packet contents do not match its content hash.` (exit 1). The ten
+  cases in `src/test/engineer-packet.test.ts` pin the refusals, including a forged
+  packet with both digests recomputed, which still fails the signature because the
+  key is not in the file.
 
 ### 2.2 — Build diff `[ ]`
 

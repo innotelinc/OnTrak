@@ -8,6 +8,13 @@
   `genie apply` commits it, `genie discard` drops it without writing a byte.
 - Sharing over the same API the console uses: `genie shares`, `genie share <chat>
   <email>` (a row number from `genie sessions` works) and `genie unshare <id>`.
+- **OnTrak Engineer evidence export (Engineer 2.1).** An analysis now leaves the
+  building as the family's signed assurance packet (`src/engineer-packet.ts`, kind
+  `ontrak-engineer-analysis`): the report, the tool transcript, the artifact hashes
+  and the model/agent identity, in the same canonical JSON and HMAC-SHA256 envelope
+  Tix and Sentinel emit. `scripts/verify-packet.ts` verifies it with the file and a
+  key and nothing else — an intact packet prints `VERIFIED`, and one whose report
+  was edited fails the content digest.
 - Web research as an agent tool (`web_search` / `web_fetch`) behind the same gate:
   fetch is SSRF-aware (every resolved address and every redirect hop is checked,
   the body is capped), search speaks Exa when `EXA_API_KEY` is set, and both ask

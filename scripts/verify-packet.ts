@@ -55,6 +55,9 @@ export const SENTINEL_POSTURE_KIND = "sentinel-compliance-posture";
 /** Tix's audit-chain exports name their kind in `kind`. */
 export const TIX_AUDIT_CHAIN_KIND = "ontrak-tix-audit-chain";
 
+/** Engineer's exported analysis names its kind in `packet`, as Sentinel's does. */
+export const ENGINEER_ANALYSIS_KIND = "ontrak-engineer-analysis";
+
 /** The keys Sentinel signs with, in the order its signer prefers them. */
 export const SENTINEL_KEY_ENVS = ["SENTINEL_ASSURANCE_SECRET", "SENTINEL_SIGNING_KEY"] as const;
 
@@ -116,7 +119,7 @@ function sameDigest(a: string, b: string): boolean {
 /*  What the document is                                                      */
 /* -------------------------------------------------------------------------- */
 
-export type PacketKind = "sentinel-posture" | "tix-incident" | "tix-audit-chain" | "unknown";
+export type PacketKind = "sentinel-posture" | "tix-incident" | "tix-audit-chain" | "engineer-analysis" | "unknown";
 
 /**
  * Read the subject out of the document rather than out of its filename.
@@ -129,6 +132,7 @@ export function packetKind(value: unknown): PacketKind {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "unknown";
   const packet = value as Record<string, unknown>;
   if (packet.packet === SENTINEL_POSTURE_KIND) return "sentinel-posture";
+  if (packet.packet === ENGINEER_ANALYSIS_KIND) return "engineer-analysis";
   if (packet.kind === TIX_AUDIT_CHAIN_KIND) return "tix-audit-chain";
   if (typeof packet.incident === "object" && packet.incident !== null) return "tix-incident";
   return "unknown";
@@ -142,6 +146,8 @@ function describeKind(kind: PacketKind): string {
       return "Tix incident assurance packet";
     case "tix-audit-chain":
       return "Tix audit-chain export";
+    case "engineer-analysis":
+      return "OnTrak Engineer analysis";
     case "unknown":
       return "unrecognised subject (checked as the shared envelope)";
   }
@@ -229,6 +235,8 @@ function subject(packet: Record<string, unknown>): string {
       return "the incident packet is intact.";
     case "tix-audit-chain":
       return "the audit-chain export is intact.";
+    case "engineer-analysis":
+      return "the analysis packet is intact.";
     case "unknown":
       return "the document is intact (its subject could not be named).";
   }
@@ -250,6 +258,12 @@ function reportLines(packet: Record<string, unknown>): string[] {
     lines.push(`organization: ${asText(packet.organization)}`);
     const controls = Array.isArray(packet.controls) ? packet.controls : [];
     lines.push(`controls: ${controls.length}`);
+  }
+  if (kind === "engineer-analysis") {
+    lines.push(`project: ${asText(packet.project)}`);
+    lines.push(`agent / model: ${asText(packet.agent)} / ${asText(packet.model)}`);
+    const artifacts = Array.isArray(packet.artifacts) ? packet.artifacts : [];
+    lines.push(`artifacts: ${artifacts.length} hashed`);
   }
 
   lines.push(`record hash: ${asText(packet.recordHash)}`);
