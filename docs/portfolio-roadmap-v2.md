@@ -90,7 +90,9 @@ Legend: `[x]` done in 2.0.0 · `[ ]` open · `[~]` in progress.
   revisions 1–2, a rollback that writes revision 3), and
   `scripts/verify-scenario-review.ts` runs the same five functions against
   PostgreSQL — asserting the published definition, revisions 1–3 with the replaced
-  shape kept, and the audit trail — then deletes everything it made.
+  shape kept, and the audit trail — then deletes everything it made. Executed
+  2026-12-02 against a throwaway PostgreSQL 16.16 (migrate deploy, then the
+  script): every step printed, exit 0, rows cleaned up.
 
 **2.2 — Assessment depth** — *Goal: more than pass/fail.*
 
