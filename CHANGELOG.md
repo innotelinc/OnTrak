@@ -13,6 +13,29 @@ the image's entrypoint; the proxy's three credentials are `cerulean/ontrak/bolt-
 resolved by `scripts/deploy.sh`. `docs/family-operations.md` carries the row, the name,
 and the callback (`https://bolt.ontrak.technology/oauth2/callback`).
 
+## 2.1.0 — 2026-12-02
+
+**Authoring at scale (2.1), and the classroom's completion handoff (Class 2.1).**
+
+- Scenario versioning — draft → publish with one-click rollback and a readable change
+  history per scenario — plus import/export bundles (a bundle carries the grading
+  contract and no local row state, is refused when it cannot grade anybody, and always
+  imports as a draft) and collaborative authoring: threaded comments, submit →
+  approve/request changes, a publish gate (`ONTRAK_SCENARIO_REVIEW_REQUIRED`) that the
+  author cannot self-approve, and approval invalidation when a grading-shape edit lands.
+- The workflow now lives in `src/lib/scenario-workflow.ts` behind an injected store, so
+  the server actions keep only the session and redirect shell. `tests/scenario-workflow.test.ts`
+  drives two authors through it (save, submit, no self-approval, approve → publish, an
+  edit that invalidates the approval, revisions 1–2, rollback writing revision 3), and
+  `scripts/verify-scenario-review.ts` runs the same functions against PostgreSQL,
+  asserting the published definition, revisions 1–3 and the audit trail, then deleting
+  what it made.
+- Classroom completion handoff: `POST /api/v1/classroom/completions` accepts an
+  `openmaic:<classroom>:<learner>:<lesson>` report, is idempotent by that key, issues and
+  stores a tamper-evident completion record on a pass, and returns it with the
+  `ONTRAK-…` code `/verify` accepts. See `docs/classroom-completion.md`; a bad body names
+  every problem, and a failing lesson issues nothing.
+
 ## 2.0.0 — 2026-10-24
 
 The family re-baseline. Everything shipped to date — the simulators and grading,

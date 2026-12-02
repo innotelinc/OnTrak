@@ -31,16 +31,16 @@ Rules:
 
 | Product | Host | Codebase | Version | 2.0 state | Next |
 | --- | --- | --- | --- | --- | --- |
-| **OnTrak ITS** (TrainingOps) | `its.ontrak.technology` | `ontrak-work` (root) | 2.0.0 | shipped | 2.2 Timing integrity |
-| **OnTrak Tix** (ServiceOps) | `tix.ontrak.technology` | `ontrak-work/ontrak-tix` | 2.0.0 | shipped | 2.2 Availability |
-| **OnTrak Sentinel** (IdP + Guard) | `sentinel.ontrak.technology` | `ontrak-work/ontrak-sentinel` | 2.0.0 | shipped | 2.3 IdP availability |
-| **OnTrak Sync** (Updates) | `sync.ontrak.technology` | `ontrak-work/ontrak-sync` | 2.0.0 | shipped | 2.3 Inventory depth |
-| **OnTrak Genie** (CodeOps) | `genie.ontrak.technology` | `ontrak-work/ontrak-genie` | 2.0.0 | shipped | 2.3 Fleet operations |
-| **OnTrak Engineer** (RE add-on) | `re.genie.innotel.us` | `ontrak-work/ontrak-genie` (`src/engineer.ts`) | 2.0.0 | shipped | 2.1 Evidence export |
-| **Uncensored Godmode** (metered agent) | `uc.genie.innotel.us` | `ontrak-work/g0dm0d3` | 2.0.0 | shipped | 2.1 Run history |
-| **OnTrak Class** (classroom) | `classroom.innotel.us` | `atheniq-work` + OpenMAIC | 2.0.0 | shipped | 2.2 Instructor authoring |
-| **OnTrak Lab** (hands-on VMs) | `lab.ontrak.technology` | `ontrak-work/ontrak-lab` | 2.0.0 | shipped | 2.1 Microsoft products |
-| *OnTrak Portal* (front door, supporting) | `ontrak.technology` | `ontrak-work/ontrak-portal` | 2.0.0 | shipped | 2.1 Self-service |
+| **OnTrak ITS** (TrainingOps) | `its.ontrak.technology` | `ontrak-work` (root) | **2.1.0** | shipped | 2.2 Timing integrity |
+| **OnTrak Tix** (ServiceOps) | `tix.ontrak.technology` | `ontrak-work/ontrak-tix` | **2.1.0** | shipped | 2.2 Availability |
+| **OnTrak Sentinel** (IdP + Guard) | `sentinel.ontrak.technology` | `ontrak-work/ontrak-sentinel` | **2.2.0** | shipped | 2.3 IdP availability |
+| **OnTrak Sync** (Updates) | `sync.ontrak.technology` | `ontrak-work/ontrak-sync` | **2.2.0** | shipped | 2.3 Inventory depth |
+| **OnTrak Genie** (CodeOps) | `genie.ontrak.technology` | `ontrak-work/ontrak-genie` | **2.2.0** | shipped | 2.3 Fleet operations |
+| **OnTrak Engineer** (RE add-on) | `re.genie.innotel.us` | `ontrak-work/ontrak-genie` (`src/engineer.ts`) | **2.1.0** | shipped | 2.2 Build diff |
+| **Uncensored Godmode** (metered agent) | `uc.genie.innotel.us` | `ontrak-work/g0dm0d3` | **2.1.0** | shipped | 2.2 Replay & diff |
+| **OnTrak Class** (classroom) | `classroom.innotel.us` | `atheniq-work` + OpenMAIC | **2.1.0** | shipped | 2.2 Instructor authoring |
+| **OnTrak Lab** (hands-on VMs) | `lab.ontrak.technology` | `ontrak-work/ontrak-lab` | **2.1.0** | shipped | 2.2 Cloud identity sandbox |
+| *OnTrak Portal* (front door, supporting) | `ontrak.technology` | `ontrak-work/ontrak-portal` | **2.1.0** | shipped | 2.2 Per-organisation branding |
 
 **2.0 is the whole shipped surface, family-wide:** one SSO identity (Cerulean
 Authentik) with break-glass only, one Unity theme, role-scoped Portal tiles with
@@ -324,8 +324,11 @@ sandbox.
 build and returns how it works, with one credit per project and the credit spent
 in the control plane.
 
-**2.1 — Evidence export** — `[ ]` Export an analysis as a signed assurance packet
-(report + hashes + transcript). Exit: a packet verifies without the console.
+**2.1 — Evidence export** — `[x]` Export an analysis as a signed assurance packet
+(report + hashes + transcript) in the family envelope, kind
+`ontrak-engineer-analysis`. Exit met: `scripts/verify-packet.ts` verifies it from
+the file and a key alone, and reports a tampered report as damaged. Released as
+**2.1.0**.
 
 **2.2 — Build diff** — `[ ]` Compare two builds of the same application and
 report what changed. Exit: an injected change is named by symbol and by offset.
@@ -345,8 +348,10 @@ diff report per release.
 run, refunded if nothing was produced), SSO, per-user gateway key, quota and
 usage reporting, model catalog from the gateway, studio/race/judge modes.
 
-**2.1 — Run history** — `[ ]` A durable list of a person's runs with their
-artifacts and cost. Exit: a run from last week is inspectable.
+**2.1 — Run history** — `[x]` A durable list of a person's runs with their
+artifacts and cost, written at every exit the run route takes and readable through
+`GET /api/runs`. Exit met: a run from last week is inspectable — in the file, from
+the API, and only by its owner. Released as **2.1.0**.
 
 **2.2 — Replay & diff** — `[ ]` Re-run a past prompt against a chosen model and
 diff the files/answer. Exit: a replay never double-charges.
@@ -397,9 +402,11 @@ sessions, scoring, scheduler, generator, student/admin portals, CLI; Linux and
 Windows templates; golden-image pipeline; Guacamole console; ticket rubric;
 container stack; one-command install; published image.
 
-**2.1 — Microsoft products beyond Office** — `[ ]` Exchange, SQL Server,
-SharePoint, Microsoft 365 Apps. Exit: each has a build recipe and one graded
-scenario.
+**2.1 — Microsoft products beyond Office** — `[x]` Exchange, SQL Server,
+SharePoint, Microsoft 365 Apps. Exit met: each has an unattended build recipe under
+`infra/windows/products/` (validated by `ontrak/recipes.py`) and one graded scenario
+with its own fault. Released as **2.1.0**; the recipes have not yet been run against
+real media on a build host.
 
 **2.2 — Cloud identity sandbox** — `[ ]` Entra ID/M365 sign-in, MFA reset and
 conditional-access scenarios against a tenant sandbox.
@@ -427,7 +434,9 @@ per-range isolation and a common result format.
 **2.0.0 — shipped baseline** `[x]`: SSO-only front door, role-scoped tiles,
 product health lights, fleet roll-up, group answer-back.
 
-- `[ ]` 2.1 Self-service requests and access reviews initiated from Unity.
+- `[x]` 2.1 Self-service requests and access reviews initiated from Unity (`/request`,
+  `POST /api/access/request`, `POST /api/access/review`), recorded in an append-only
+  audit and never applied by the portal. Released as **2.1.0**.
 - `[ ]` 2.2 Per-organisation branding (the hosted multi-tenant case).
 - `[ ]` 3.0 The family's operating surface: per-product insight, not only a
   launchpad.
