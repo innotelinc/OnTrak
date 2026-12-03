@@ -26,9 +26,20 @@
 #                                             yet, so it is retried until
 #                                             DEPLOY_SMOKE_WAIT_SECONDS runs out
 #
-# Usage: scripts/deploy.sh [--lan] [--smoke-only]
+# A deployment that pins a version builds nothing — it pulls what `.env` names.
+# That path is `--pull`, and it is a flag here rather than a compose command of its
+# own because it needs everything above: the two sign-in proxies' `vault://`
+# references are resolved out here, so a deploy that skips this script starts them
+# with empty credentials. The first version-pinned deploy was a bare `docker compose
+# up -d --no-build`, and both proxies went down on `missing setting: client-id`
+# while the app containers beside them came up healthy.
+#
+# Usage: scripts/deploy.sh [--lan] [--pull] [--smoke-only]
 #   --lan         also publish each database on this deployment's LAN address
 #                 (adds docker-compose.lan-db.yml, as `make all-up-lan` does)
+#   --pull        start the images this deployment pins instead of building them:
+#                 pull each `*_IMAGE_TAG` in `.env`, then start with no build
+#                 (`make all-up-pull`)
 #   --smoke-only  run the capture check against the running stack and stop there
 #
 # Environment:
@@ -41,14 +52,18 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 usage() {
-  sed -n '2,37p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  # The whole header: from the second line to the last comment line. Counting to a
+  # fixed line number is how the last paragraph went missing from `--help`.
+  sed -n '2,/^set -euo pipefail$/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
 }
 
 lan=0
+pull=0
 smoke_only=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --lan) lan=1 ;;
+    --pull) pull=1 ;;
     --smoke-only) smoke_only=1 ;;
     -h|--help) usage; exit 0 ;;
     *)
@@ -169,8 +184,18 @@ fi
 # frontend (`frontend grpc server closed unexpectedly`), which is the same shortage
 # showing up somewhere else. Queuing the builds costs wall-clock and buys a deploy that
 # finishes. The ceiling is an environment variable so a larger host can raise it back.
-echo "deploy: starting the family stack (one image at a time)"
-COMPOSE_PARALLEL_LIMIT="${COMPOSE_PARALLEL_LIMIT:-1}" "${compose[@]}" up -d --build
+if [ "$pull" -eq 1 ]; then
+  # Nothing to queue: these images were built somewhere else. The pull is explicit so
+  # that a tag whose registry copy moved is what starts, rather than whichever local
+  # image happens to carry the name.
+  echo "deploy: pulling the images this deployment pins"
+  "${compose[@]}" pull
+  echo "deploy: starting the family stack from the pulled images"
+  "${compose[@]}" up -d --no-build
+else
+  echo "deploy: starting the family stack (one image at a time)"
+  COMPOSE_PARALLEL_LIMIT="${COMPOSE_PARALLEL_LIMIT:-1}" "${compose[@]}" up -d --build
+fi
 
 # An image that was not rebuilt starts and passes its healthcheck on the runtime it was
 # built with, so `up` cannot tell a stack that has moved to a new Node from one where a
