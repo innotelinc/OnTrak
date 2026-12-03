@@ -694,6 +694,23 @@ flowchart LR
   privileged action (already the standard).
 - **Testing** — every bug fix ships a regression test; pure logic stays in
   `*-rules.ts` and `src/lib/sim/`.
+- **Releases** — a deployment starts images, it does not build them.
+  `make publish-images` stamps every product with its own version (four tags:
+  `<version>`, `<major>.<minor>`, `latest`, `sha-<commit>`), `.env` pins one
+  `*_IMAGE_TAG` per product, and `make all-up-pull` resolves the two sign-in
+  proxies' `vault://` references and starts exactly those images.
+  The family currently publishes to its **own registry** at
+  `192.168.1.53:5000` (`registry:2`), as `innotel/<product>`, because neither
+  Docker Hub nor ghcr.io accepts a push from this deployment's credentials. `.21`
+  reaches it through `daemon.json`: the address is both a second
+  `registry-mirrors` entry and an `insecure-registries` entry, which is what lets
+  the compose file keep the plain `innotel/<product>:<tag>` name it always had.
+  Two things that cost time to find: `192.168.1.79:5000` is a Docker Hub
+  *pull-through cache* and answers `NAME_UNKNOWN` for a local repository and
+  `unsupported` on a blob upload, so nothing can be published there; and i3 hosts
+  Coolify, so this registry is an interim home. A durable registry, or a push
+  token for ghcr.io, is the open item — until then a release depends on a host
+  that is not meant to keep it.
 
 ## 6. Success metrics
 

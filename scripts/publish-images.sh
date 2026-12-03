@@ -8,7 +8,7 @@
 #   make publish-images REGISTRY=ghcr.io/someoneelse     # publish somewhere else
 #
 # The local twin of `.github/workflows/publish.yml`, and deliberately the same
-# shape: the same products, the same serving stage per product, and the same tags
+# shape: the same serving stage per product, and the same tags
 # (`<version>`, `<major>.<minor>`, `latest`, `sha-<commit>`). CI publishes when a
 # release is cut; this publishes when somebody has a tree they want an image of —
 # which is what a deployment that *pulls* rather than builds needs, and what the
@@ -62,6 +62,12 @@ SPECS=(
   "ontrak-portal|ontrak-portal|runtime|pkg:ontrak-portal"
   "ontrak-sync-api|ontrak-sync/backend||py:ontrak-sync/backend/ontrak/__init__.py"
   "ontrak-sync-web|ontrak-sync/web|runtime|pkg:ontrak-sync/web"
+  # The two the family file already named by tag but nothing published, so a
+  # deployment that pins versions had to have these pushed by hand. Bolt ends on
+  # `bolt-ai-production` (the stage carrying its built worker) and G0DM0D3 has a
+  # single stage, so its entry names no target.
+  "ontrak-bolt|ontrak-bolt|bolt-ai-production|pkg:ontrak-bolt"
+  "g0dm0d3|g0dm0d3||pkg:g0dm0d3"
 )
 
 version_of() {

@@ -195,6 +195,14 @@ all-up: workspace lan ## Deploy all six products together, ending on a real capt
 all-up-lan: workspace lan ## Deploy the family stack with each database on loopback and this deployment's LAN address
 	@scripts/deploy.sh --lan
 
+# A release deploy builds nothing: `.env` pins a tag per product and each image is
+# pulled. It is the same deploy, though — the two sign-in proxies' `vault://`
+# references are resolved before compose starts, and it still ends on a capture —
+# which is why it is a flag on the deploy script and not a compose command of its own.
+.PHONY: all-up-pull
+all-up-pull: workspace lan ## Start the family stack from the version-pinned images in .env, ending on a real capture
+	@scripts/deploy.sh --pull
+
 .PHONY: all-down
 all-down: ## Stop the family stack (keeps every volume)
 	docker compose -f docker-compose.all.yml down

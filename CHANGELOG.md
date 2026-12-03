@@ -1,6 +1,13 @@
 # Changelog — Ontrak ITS / the training range
 
-## Unreleased — OnTrak Bolt is published
+## Unreleased — OnTrak Bolt is published at 2.1.0
+
+Bolt now reports **2.1.0**, the family line it shipped onto, and it is published
+like the rest of them: `scripts/publish-images.sh` builds `ontrak-bolt` at the
+`bolt-ai-production` stage and `g0dm0d3` at its single stage, so both of the images
+`docker-compose.all.yml` names by tag can be pulled by a deployment that builds
+nothing — before this they were the two the deployment had to have published by
+hand.
 
 `bolt.ontrak.technology` is the family's eighth name and its seventh product: the app
 builder, running from `docker-compose.all.yml` (`bolt-app`) beside Genie. It is not
