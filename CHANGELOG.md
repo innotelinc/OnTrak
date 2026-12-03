@@ -4,10 +4,23 @@
 
 Bolt now reports **2.1.0**, the family line it shipped onto, and it is published
 like the rest of them: `scripts/publish-images.sh` builds `ontrak-bolt` at the
-`bolt-ai-production` stage and `g0dm0d3` at its single stage, so both of the images
-`docker-compose.all.yml` names by tag can be pulled by a deployment that builds
-nothing — before this they were the two the deployment had to have published by
-hand.
+`bolt-ai-production` stage and `g0dm0d3` at the `runtime` stage it names, so both of
+the images `docker-compose.all.yml` names by tag can be pulled by a deployment that
+builds nothing — before this they were the two the deployment had to have published
+by hand. `publish.yml` now publishes the same four images a release: Bolt, G0DM0D3
+and Portal were in the script and missing from the workflow, so a release cut in CI
+left three products pinned to tags it had never pushed.
+
+The registry has a definition and a home that is meant to keep it. `deploy/registry.yml`
+runs `registry:2` with deletes enabled and its data in a bind mount, `make registry-up`
+creates it on a host, and the images now live on the build host (`192.168.1.54:5000`)
+rather than only on the Coolify machine that hosts neither the builds nor the
+deployment. A deployment reaching it through `registry-mirrors` still pulls the plain
+`innotel/<product>:<tag>` name.
+
+`scripts/deploy.sh` refuses to start a **build** on a host that cannot carry one — the
+family's deployment has 3 GB and was rebooted mid-build — and names the pull deploy
+instead. A pinned deploy is untouched: it builds nothing, which is the point.
 
 `bolt.ontrak.technology` is the family's eighth name and its seventh product: the app
 builder, running from `docker-compose.all.yml` (`bolt-app`) beside Genie. It is not

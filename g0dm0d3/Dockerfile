@@ -2,7 +2,12 @@
 #
 # The app is ESM and reads its page at start-up, so `src/` and `public/` ship
 # together; there is nothing to install and nothing to compile.
-FROM node:24-alpine
+#
+# The stage is named even though it is the only one: both publishers
+# (`publish.yml` and `scripts/publish-images.sh`) target a stage by name rather
+# than taking whichever `FROM` is last, so the image a release publishes is the
+# image the family file runs.
+FROM node:24-alpine AS runtime
 
 WORKDIR /app
 ENV NODE_ENV=production \

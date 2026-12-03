@@ -699,18 +699,28 @@ flowchart LR
   `<version>`, `<major>.<minor>`, `latest`, `sha-<commit>`), `.env` pins one
   `*_IMAGE_TAG` per product, and `make all-up-pull` resolves the two sign-in
   proxies' `vault://` references and starts exactly those images.
-  The family currently publishes to its **own registry** at
-  `192.168.1.53:5000` (`registry:2`), as `innotel/<product>`, because neither
-  Docker Hub nor ghcr.io accepts a push from this deployment's credentials. `.21`
-  reaches it through `daemon.json`: the address is both a second
+  The family publishes to its **own registry**, as `innotel/<product>`, because
+  neither Docker Hub nor ghcr.io accepts a push from this deployment's
+  credentials. It runs on `192.168.1.54:5000` — the build host, which is the
+  machine that produces the images — from `deploy/registry.yml`, so the service is
+  defined in this repository rather than being a `docker run` somebody has to
+  remember. `make registry-up` creates it on any host, storage is the bind mount
+  `/srv/registry/data` (the directory to back up, and the thing to carry to the
+  next host), and `REGISTRY_STORAGE_DELETE_ENABLED` is on so a tag a broken build
+  pushed can be taken back.
+  `.21` reaches it through `daemon.json`: the address is the first
   `registry-mirrors` entry and an `insecure-registries` entry, which is what lets
-  the compose file keep the plain `innotel/<product>:<tag>` name it always had.
+  the compose file keep the plain `innotel/<product>:<tag>` name it always had,
+  and `live-restore` is why re-pointing it costs no container restarts.
   Two things that cost time to find: `192.168.1.79:5000` is a Docker Hub
   *pull-through cache* and answers `NAME_UNKNOWN` for a local repository and
-  `unsupported` on a blob upload, so nothing can be published there; and i3 hosts
-  Coolify, so this registry is an interim home. A durable registry, or a push
-  token for ghcr.io, is the open item — until then a release depends on a host
-  that is not meant to keep it.
+  `unsupported` on a blob upload, so nothing can be published there; and the
+  first home was `192.168.1.53:5000`, the Coolify host — interim by its own
+  description, and it answered `unsupported` to a delete, which stranded one bad
+  tag. That registry is still running and still a mirror entry, so a host that
+  cannot reach the build host still resolves images; retiring it is a one-line
+  edit to `daemon.json` once nothing depends on it. A push token for ghcr.io
+  remains the way to stop depending on the LAN entirely.
 
 ## 6. Success metrics
 

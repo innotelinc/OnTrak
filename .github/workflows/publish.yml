@@ -11,8 +11,17 @@
 #   ghcr.io/<owner>/ontrak-tix
 #   ghcr.io/<owner>/ontrak-sentinel
 #   ghcr.io/<owner>/ontrak-genie
+#   ghcr.io/<owner>/ontrak-portal
+#   ghcr.io/<owner>/ontrak-bolt
+#   ghcr.io/<owner>/g0dm0d3
 #   ghcr.io/<owner>/ontrak-{training,tix,sentinel}-migrate
 #
+# Bolt and G0DM0D3 are here because the family file names both by tag: a release
+# that skipped them left a deployment pinning an image nobody published, and the
+# two had to be pushed by hand from a build host. They differ from the others in
+# exactly one way — Bolt's serving stage is `bolt-ai-production` and G0DM0D3 has a
+# single stage, so neither ends at `runner`.
+
 # **The `-migrate` images are what make a deployment pull-only.** The prod overlays
 # fetch their images rather than building them, and the migration runs in the
 # `builder` stage — which the serving image deliberately leaves out, because it
@@ -88,6 +97,20 @@ jobs:
             target: builder
           - app: genie
             context: ontrak-genie
+            target: runtime
+          - app: portal
+            context: ontrak-portal
+            target: runtime
+          - app: bolt
+            context: ontrak-bolt
+            # Not `runner`: Bolt's serving stage is the one carrying the built
+            # worker, and publishing the unnamed last stage would publish a
+            # different image than the one the deployment runs.
+            target: bolt-ai-production
+          - app: g0dm0d3
+            context: g0dm0d3
+            # A single stage, but named (`runtime`) for the same reason the others
+            # are: the publishers target a stage, never "whichever FROM is last".
             target: runtime
     steps:
       - uses: actions/checkout@v7

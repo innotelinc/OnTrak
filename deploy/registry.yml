@@ -1,0 +1,32 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# deploy/registry.yml — the family's image registry, defined once.
+#
+# `make publish-images REGISTRY=<host>:5000` pushes here as `innotel/<product>`,
+# and a deployment pulls the same plain name because `registry-mirrors` in its
+# `daemon.json` names this host. No compose file carries the registry address.
+#
+# It is here rather than only as a `docker run` somebody remembers, because the
+# previous registry lived on the Coolify host as an untracked container: nothing
+# said how to rebuild it, and a tag a broken build pushed could not be removed
+# (`DELETE` answered `unsupported`). Both are fixed by this file — re-create it
+# anywhere with `make registry-up`, and deletes are enabled so a tag that should
+# not exist can be taken back.
+#
+# Storage is a bind mount, not a named volume, on purpose: this directory is the
+# thing to back up and the thing to carry to the next host. Default is
+# /srv/registry/data; point ONTRAK_REGISTRY_DATA somewhere else if that host keeps
+# its images elsewhere.
+# ═══════════════════════════════════════════════════════════════════════════
+
+services:
+  registry:
+    image: registry:2
+    container_name: ontrak-registry
+    restart: always
+    ports:
+      - "5000:5000"
+    environment:
+      # A registry that cannot delete strands every bad tag it ever received.
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    volumes:
+      - ${ONTRAK_REGISTRY_DATA:-/srv/registry/data}:/var/lib/registry

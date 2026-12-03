@@ -62,12 +62,12 @@ SPECS=(
   "ontrak-portal|ontrak-portal|runtime|pkg:ontrak-portal"
   "ontrak-sync-api|ontrak-sync/backend||py:ontrak-sync/backend/ontrak/__init__.py"
   "ontrak-sync-web|ontrak-sync/web|runtime|pkg:ontrak-sync/web"
-  # The two the family file already named by tag but nothing published, so a
+  # The three the family file already named by tag but nothing published, so a
   # deployment that pins versions had to have these pushed by hand. Bolt ends on
-  # `bolt-ai-production` (the stage carrying its built worker) and G0DM0D3 has a
-  # single stage, so its entry names no target.
+  # `bolt-ai-production` (the stage carrying its built worker); G0DM0D3's single
+  # stage is named `runtime` so it is targeted like every other product.
   "ontrak-bolt|ontrak-bolt|bolt-ai-production|pkg:ontrak-bolt"
-  "g0dm0d3|g0dm0d3||pkg:g0dm0d3"
+  "g0dm0d3|g0dm0d3|runtime|pkg:g0dm0d3"
 )
 
 version_of() {

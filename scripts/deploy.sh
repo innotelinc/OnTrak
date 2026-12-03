@@ -47,6 +47,9 @@
 #   GENIE_SMOKE_MODEL          optional; defaults to the deployment's own chain
 #   DEPLOY_SMOKE_WAIT_SECONDS  how long a stack that is not listening yet gets
 #                              before the deploy fails (default 180)
+#   DEPLOY_BUILD_MIN_MEM_MB    how much memory a build host must have available
+#                              (default 8192); a smaller one is refused before it
+#                              starts, and told to pull instead
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -193,6 +196,36 @@ if [ "$pull" -eq 1 ]; then
   echo "deploy: starting the family stack from the pulled images"
   "${compose[@]}" up -d --no-build
 else
+  # A build the host cannot carry fails in a way that reads like a code problem: the
+  # largest image's `vite build` is OOM-killed (`exit code: 137`, minutes in) and on a
+  # small deployment the kernel has rebooted the host rather than just the build. So
+  # the host is asked before anything is torn down — a pinned deployment pulls instead,
+  # which builds nothing at all. The ceiling is per host because the fix for a larger
+  # one is an environment variable, not a script edit.
+  build_min_mb="${DEPLOY_BUILD_MIN_MEM_MB:-8192}"
+  avail_mb=$(awk '/^MemAvailable:/ {printf "%d", $2 / 1024}' /proc/meminfo 2>/dev/null || echo 0)
+  if [ -n "$avail_mb" ] && [ "$avail_mb" -lt "$build_min_mb" ]; then
+    cat >&2 <<EOF
+
+A build on this host needs ${build_min_mb} MB of available memory; it has ${avail_mb} MB.
+
+Bolt's frontend build is the one that does not fit, and it does not fail politely:
+inside a 5.5 GiB container it was OOM-killed after 443 seconds, and on a host this
+small it has taken the whole machine down mid-build.
+
+Two ways forward, neither of which is a smaller build:
+
+  GENIE_SMOKE_ACTOR=... make all-up-pull
+      start the images this deployment pins instead of building them — nothing here
+      compiles, and this is how a release deploy is meant to run
+
+  DEPLOY_BUILD_MIN_MEM_MB=0 GENIE_SMOKE_ACTOR=... make all-up
+      build anyway, on a host that can carry it
+
+EOF
+    exit 2
+  fi
+
   echo "deploy: starting the family stack (one image at a time)"
   COMPOSE_PARALLEL_LIMIT="${COMPOSE_PARALLEL_LIMIT:-1}" "${compose[@]}" up -d --build
 fi

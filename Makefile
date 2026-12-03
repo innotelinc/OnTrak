@@ -475,6 +475,13 @@ secrets: ## Scan the tracked tree for credential-shaped content
 publish-images: ## Build and push every product image to GHCR (VERSION defaults to each product's)
 	bash scripts/publish-images.sh
 
+# The registry is a service this repo defines, not a `docker run` somebody remembers:
+# `deploy/registry.yml`. Re-creating it on a host is this target on that host, and the
+# directory it mounts is the thing to back up — which is what makes it movable at all.
+.PHONY: registry-up
+registry-up: ## Start the image registry defined in deploy/registry.yml (:5000, data in /srv/registry/data)
+	@docker compose -f deploy/registry.yml up -d
+
 .PHONY: clean
 clean: ## Remove build output and test artifacts
 	rm -rf .next out $(TIX_DIR)/.next test-results playwright-report tsconfig.tsbuildinfo
