@@ -163,23 +163,34 @@ class RegistryCredential:
 
 
 #
-# THE HYPERVISORS AND THE SPARE HOST ARE MACHINES TOO.
+# ONLY THE MACHINES THAT ARE THERE.
 #
-# i2 and i3 are not bare metal: each is a KVM guest on a Proxmox VE node, and
-# those nodes (pm3, pm4) run their own packages — a Proxmox security update lands
-# on the node, not on the guest. A list of only the incus hosts reported the two
-# nodes as if they did not exist, so `pve-manager`/kernel drift on them was
-# invisible. They are listed with kind `proxmox` so they are scanned as machines
-# in their own right; their guests (i2, i3) already have their own entries.
+# i4 (192.168.1.54) is the Network's spare bare-metal Incus host, added
+# 2026-10-01, and it is a machine of its own. i5 (192.168.1.55) runs the Coolify
+# control plane and five incus guests, and i6 (192.168.1.156) is the laptop host.
+# Both answer SSH as root and were found by sweeping the subnet, not by being
+# written down here first — which is why the list is checked against `ping` and
+# `ssh` before it is edited, and why a machine that answers is in it.
 #
-# i4 (192.168.1.54) is the Network's spare bare-metal Incus host, added 2026-10-01.
+# The two Proxmox VE nodes that used to host the i2 and i3 KVM guests were listed
+# here as `pm3` (192.168.1.3) and `pm4` (192.168.1.4), with kind `proxmox`, so a
+# `pve-manager`/kernel update on the node was not invisible. Both were retired:
+# each answers neither ping nor SSH (`No route to host`), and i2 and i3 report
+# `systemd-detect-virt` = none, i.e. they are no longer guests on them. A host
+# that is listed and gone is reported as unreachable on every single scan — a
+# permanent red row, and a `failed` count that no person can clear — which is how
+# a worklist stops being read. So they are removed here rather than tolerated.
+#
+# A node is still a machine this service understands (see `MACHINE_KINDS`), so
+# bringing one back is one line in `ONTRAK_HOSTS`; the guest it hosts keeps its
+# own entry either way.
 DEFAULT_HOSTS: tuple[Host, ...] = (
     Host("i1", "192.168.1.51", "both", notes="bare metal; proxy/edge, vault, monarch, ontrak"),
-    Host("i2", "192.168.1.52", "both", notes="KVM guest on pm3 (VM 200); capstone, atlas, rizzaura, genesis, terminal, vault, www"),
-    Host("i3", "192.168.1.53", "both", notes="KVM guest on pm4 (VM 200); distro, magnate, mail, onyx, pi, signara, subscribe, vpn"),
+    Host("i2", "192.168.1.52", "both", notes="capstone, atlas, rizzaura, genesis, terminal, vault, www"),
+    Host("i3", "192.168.1.53", "both", notes="distro, magnate, mail, onyx, pi, signara, subscribe, vpn"),
     Host("i4", "192.168.1.54", "both", notes="bare metal; spare Incus host (rebalance target)"),
-    Host("pm3", "192.168.1.3", "proxmox", notes="Proxmox VE node; hosts the i2 KVM guest (VM 200)"),
-    Host("pm4", "192.168.1.4", "proxmox", notes="Proxmox VE node; hosts the i3 KVM guest (VM 200)"),
+    Host("i5", "192.168.1.55", "both", notes="bare metal; Coolify control plane, atheniq, atlas, monarch, signara, telno-turn"),
+    Host("i6", "192.168.1.156", "virtual", notes="laptop; incus is masked, so it is inspected as a machine of its own"),
 )
 
 

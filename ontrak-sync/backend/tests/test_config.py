@@ -114,16 +114,26 @@ class Hosts(unittest.TestCase):
         # Unset means "the Network this ships for", not "scan nothing": a service
         # that scans nothing looks identical to a Network that is fully patched.
         hosts = _parse_hosts("")
-        self.assertEqual(("i1", "i2", "i3", "i4", "pm3", "pm4"),
+        self.assertEqual(("i1", "i2", "i3", "i4", "i5", "i6"),
                          tuple(h.name for h in hosts))
 
-    def test_the_hypervisors_are_scanned_as_machines(self):
-        # pm3/pm4 carry their own Proxmox packages and are NOT workload kinds, so
-        # `scan.py` reaches them over SSH as machines rather than asking them for
-        # `incus list` (which they would answer with nothing).
-        proxmox = [h for h in _parse_hosts("") if h.kind == "proxmox"]
-        self.assertEqual({"pm3", "pm4"}, {h.name for h in proxmox})
-        for host in proxmox:
+    def test_a_retired_machine_is_not_in_the_default_list(self):
+        # pm3/pm4 hosted the i2/i3 KVM guests and were retired: they answer
+        # neither ping nor SSH, and i2/i3 now report `systemd-detect-virt` none.
+        # A listed host that is gone is reported unreachable on every scan, and
+        # `failed` for its findings can never be cleared, so it must not be in the
+        # default list — a row nobody can resolve is how the list stops being read.
+        self.assertEqual(set(), {h.name for h in _parse_hosts("")} & {"pm3", "pm4"})
+
+    def test_a_node_kind_is_still_a_machine_and_not_a_workload(self):
+        # A Proxmox node, a VMware host or a bare-metal box carries its own
+        # packages and is NOT a workload kind, so `scan.py` reaches it over SSH as
+        # a machine rather than asking it for `incus list` (which it would answer
+        # with nothing). The kind stays supported even though no host in the
+        # default list has it.
+        nodes = _parse_hosts("pm9=192.168.1.9:proxmox")
+        self.assertEqual("proxmox", nodes[0].kind)
+        for host in nodes:
             self.assertNotIn(host.kind, WORKLOAD_KINDS)
 
     def test_a_malformed_entry_is_an_error_not_a_dropped_host(self):

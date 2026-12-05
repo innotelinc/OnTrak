@@ -39,11 +39,11 @@ KEY_PATH="${ONTRAK_SSH_KEY:-$HOME/.ssh/id_ed25519}"
 # here reads as "unreachable" rather than as a configuration mistake, so update both
 # lists together when the Network changes.
 #
-# The Proxmox nodes (pm3, pm4) are listed as machines in their own right — a scan
-# reaches them over SSH for their own packages, not for their guests — so their
-# keys are authorised here exactly like the incus hosts'. i4 is the spare bare-metal
-# host added on 2026-10-01.
-NETWORK_HOSTS="${NETWORK_HOSTS:-192.168.1.51 192.168.1.52 192.168.1.53 192.168.1.54 192.168.1.3 192.168.1.4}"
+# i4 is the spare bare-metal host added on 2026-10-01. The Proxmox nodes pm3/pm4
+# used to be listed here as machines in their own right; both were retired (no
+# route to host, and i2/i3 no longer report themselves as their guests), so they
+# are gone from this list as well as from ONTRAK_HOSTS.
+NETWORK_HOSTS="${NETWORK_HOSTS:-192.168.1.51 192.168.1.52 192.168.1.53 192.168.1.54 192.168.1.55 192.168.1.156}"
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # The password may live in .env instead of the environment. Read that one key
