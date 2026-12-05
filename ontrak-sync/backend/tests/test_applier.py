@@ -43,6 +43,9 @@ class FakeRemote:
         # says which ceiling applies to which command.
         self.timeouts: list[int] = []
         self.still_pending: dict[str | None, set[str]] = {}
+        # The answers the running-transaction probe gives, in call order, then
+        # `idle` once the list is empty.
+        self.apt_busy: list[bool] = []
         self.snap_rc = 0
         # What dpkg reports is installed, and the revisions snap reports: a
         # rollback is judged on these, not on an exit code, so a fake that cannot
@@ -77,6 +80,23 @@ class FakeRemote:
         self.image_ids: dict[str, str] = {}               # image ref -> id
         self.image_before: dict[str, str] = {}            # container name -> id
         self.image_after: dict[str, str] = {}             # container name -> id
+        # The id the tag resolved to *before* the pull, answered once: a container
+        # that has not been recreated yet still runs it, and the tag no longer
+        # does once it has been pulled.
+        self.image_id_before_pull = ""
+        self.pre_pull_served = False
+        # The containers on the "host": the id, the name, their own reference and
+        # the image each is actually on. Read directly because `--filter ancestor`
+        # matches the image a container runs, so a container left behind by an
+        # earlier pull is named by no filter at all.
+        self.container_ids: list[str] = []
+        self.container_images: dict[str, tuple[str, str, str]] = {}
+        # The image each reference names now, when the test wants the tag to have
+        # moved independently of `image_ids`.
+        self.tag_ids: dict[str, str] = {}
+        # Containers each `ancestor=` filter finds, when the tag no longer finds
+        # the one still on the old image. Absent means every container.
+        self.ancestor_containers: dict[str, list[tuple[str, str]]] = {}
         self.recreated = False
         self.compose_up_rc = 0
         # Paths that do not exist on the "host", for the env-file check.
@@ -101,6 +121,10 @@ class FakeRemote:
                               error=f"timed out after {timeout}s")
             return Result(command, self.install_rc, self.install_out,
                           "" if self.install_rc == 0 else "E: Unable to correct problems")
+        if "/proc/[0-9]*/comm" in quoted:
+            self.calls.append(("apt-busy", container, command))
+            busy = self.apt_busy.pop(0) if self.apt_busy else False
+            return Result(command, 0, "busy\n" if busy else "idle\n", "")
         if "apt list --upgradable" in quoted:
             self.calls.append(("apt-list", container, command))
             self.timeouts.append(timeout)
@@ -169,12 +193,16 @@ class FakeRemote:
         if args[0] == "pull":
             return Result("docker pull", self.pull_rc, "", "" if self.pull_rc == 0 else "denied")
         if args[0] == "ps":
+            if "-aq" in args:
+                return Result("docker ps", 0, "".join(f"{c}\n" for c in self.container_ids),
+                              "")
             # The filter value is found by prefix rather than by position: the two
             # `ps` calls differ in how many flags precede it.
             ancestor = next((a.split("=", 1)[1] for a in args if a.startswith("ancestor=")), None)
             if ancestor is not None:
+                table = self.ancestor_containers.get(ancestor, self.containers)
                 return Result("docker ps", 0,
-                              "".join(f"{cid}|{name}\n" for cid, name in self.containers), "")
+                              "".join(f"{cid}|{name}\n" for cid, name in table), "")
             # The value is taken as a suffix, not by splitting on the first `=` —
             # the filter is `label=<key>=<value>` and the key itself contains dots,
             # not equals, so a naive split yields `com.docker.compose.project=/srv/n8n`.
@@ -185,6 +213,11 @@ class FakeRemote:
         if args[0] == "inspect":
             target = args[-1]
             fmt = args[2] if len(args) > 2 else ""
+            if "Config.Image" in fmt:
+                return Result("docker inspect", 0, "".join(
+                    f"{name}|{ref}|{image}\n"
+                    for name, ref, image in (self.container_images.get(c) for c in args[3:])
+                    if name), "")
             if "Labels" in fmt:
                 return Result("docker inspect", 0, json.dumps(self.labels.get(target, {})), "")
             if "Image" in fmt:
@@ -194,6 +227,13 @@ class FakeRemote:
                 return Result("docker inspect", 0, table.get(target, "sha256:old") + "\n", "")
             return Result("docker inspect", 0, "", "")
         if args[0] == "image":
+            if "inspect" in args and self.tag_ids:
+                return Result("docker image inspect", 0,
+                              self.tag_ids.get(args[-1], "sha256:new") + "\n", "")
+            if "inspect" in args and self.image_id_before_pull and not self.pre_pull_served:
+                self.pre_pull_served = True
+                return Result("docker image inspect", 0,
+                              self.image_id_before_pull + "\n", "")
             return Result("docker image inspect", 0, self.image_ids.get(args[-1], "sha256:new") + "\n", "")
         if args[0] == "compose":
             if "config" in args:
@@ -415,6 +455,27 @@ class AptTimeout(ApplierCase):
         self.assertEqual(1, result["failed"])
         self.assertEqual("failed", self.status_of()["status"])
         self.assertIn("timed out", self.status_of()["detail"])
+
+    def test_a_timeout_waits_for_a_transaction_that_is_still_running(self):
+        # `distro`, in one line: the transcript timed out at 13:43:50 with 25
+        # packages still unpacking, the re-read found all 25 of them, and the
+        # transaction went on to finish three minutes later with nothing left.
+        # A re-read taken while dpkg is unpacking is a race, not a verdict — and
+        # recording it as one is how a completed upgrade read as 25 failures.
+        self.finding(package="nginx")
+        self.fake.install_timed_out = True
+        self.fake.apt_busy = [True, True]
+        verdicts = iter([{"nginx"}, set()])
+        with mock.patch.object(applier, "apt_still_pending",
+                               lambda *a, **k: next(verdicts)), \
+                mock.patch.object(applier.time, "sleep"):
+            result = self.apply()
+        self.assertEqual(1, result["applied"])
+        self.assertEqual(0, result["failed"])
+        row = self.status_of()
+        self.assertEqual("applied", row["status"])
+        # The record still has to say the verdict was taken late, and why.
+        self.assertIn("waiting", row["detail"])
 
     def test_a_timed_out_transcript_is_explained_in_the_run_log(self):
         # Otherwise the next person reads a partial run as an unpatched Network.
@@ -649,6 +710,82 @@ class DockerApply(ApplierCase):
         self.finding(manager="docker", package=self.IMAGE)
         result = self.apply()
         self.assertEqual(1, result["applied"])
+
+    def test_a_container_still_on_the_old_image_is_found_by_its_old_id(self):
+        # The pull moved the tag, so `--filter ancestor=<tag>` no longer matches a
+        # container nothing has recreated yet: only its own image id finds it.
+        # Asking by the tag alone is how `signara-postgres-1` read as "nothing
+        # runs this image" and its finding was marked applied, while the container
+        # went on running its 2 December image.
+        self.fake.labels["cid123"] = dict(self.compose_labels)
+        self.fake.running_services["/srv/n8n"] = ["n8n"]
+        self.fake.planned_services["/srv/n8n"] = ["n8n"]
+        self.fake.image_id_before_pull = "sha256:old"
+        self.fake.ancestor_containers = {self.IMAGE: [],
+                                         "sha256:old": [("cid123", "n8n")]}
+        self.finding(manager="docker", package=self.IMAGE)
+        result = self.apply()
+        self.assertEqual(1, result["applied"])
+        self.assertEqual(1, len([c for c in self.fake.calls if c[0] == "compose-up"]))
+
+    def test_a_container_left_by_an_earlier_pull_is_still_found(self):
+        # The tag had already moved when this run started, so neither the tag nor
+        # the id it had before this pull names the container: only its own image
+        # does. On `signara` that made `signara-postgres-1` read as "no running
+        # container uses it" a second time, with its container still on the
+        # image it was created from three weeks earlier.
+        self.fake.labels["cid123"] = dict(self.compose_labels)
+        self.fake.running_services["/srv/n8n"] = ["n8n"]
+        self.fake.planned_services["/srv/n8n"] = ["n8n"]
+        self.fake.ancestor_containers = {self.IMAGE: [], "sha256:new": []}
+        self.fake.container_ids = ["cid123"]
+        self.fake.container_images = {
+            "cid123": ("/n8n", self.IMAGE, "sha256:older")}
+        self.fake.tag_ids = {self.IMAGE: "sha256:new"}
+        self.finding(manager="docker", package=self.IMAGE)
+        result = self.apply()
+        self.assertEqual(1, result["applied"])
+        self.assertEqual(1, len([c for c in self.fake.calls if c[0] == "compose-up"]))
+        messages = [row["message"] for row in self.conn.execute(
+            "SELECT message FROM events WHERE run_id=?", (result["run_id"],)).fetchall()]
+        self.assertTrue(any("current image" in m for m in messages), messages)
+
+    def test_a_container_already_on_the_current_image_is_not_reported_as_recreated(self):
+        # The tag did not move and `compose up` restarted nothing: the container
+        # was already on the id the tag names. From the ids either side of the
+        # command a recreate and an already-current container are
+        # indistinguishable, so the log says it is on the current image and
+        # claims no recreate — `termix` was recorded as recreated on 26.12.0 by a
+        # `compose up` that restarted nothing.
+        self.fake.labels["cid123"] = dict(self.compose_labels)
+        self.fake.running_services["/srv/n8n"] = ["n8n"]
+        self.fake.planned_services["/srv/n8n"] = ["n8n"]
+        self.fake.tag_ids = {self.IMAGE: "sha256:current"}
+        self.fake.image_before = {"n8n": "sha256:current"}
+        self.fake.image_after = {"n8n": "sha256:current"}
+        self.finding(manager="docker", package=self.IMAGE)
+        result = self.apply()
+        self.assertEqual(1, result["applied"])
+        self.assertEqual(0, result["failed"])
+        messages = [row["message"] for row in self.conn.execute(
+            "SELECT message FROM events WHERE run_id=?", (result["run_id"],)).fetchall()]
+        self.assertTrue(any("on the current image" in m for m in messages), messages)
+        self.assertFalse(any("recreated" in m for m in messages), messages)
+
+    def test_a_compose_up_that_leaves_the_old_image_is_a_failure(self):
+        # Compose returned 0 and the container is still where it was, while the
+        # tag moved. Nothing was upgraded, and naming an image the container was
+        # never restarted onto is the record lying about the Network.
+        self.fake.labels["cid123"] = dict(self.compose_labels)
+        self.fake.running_services["/srv/n8n"] = ["n8n"]
+        self.fake.planned_services["/srv/n8n"] = ["n8n"]
+        self.fake.image_after = {"n8n": "sha256:old"}
+        self.finding(manager="docker", package=self.IMAGE)
+        result = self.apply()
+        self.assertEqual(1, result["failed"])
+        detail = self.status_of(manager="docker", package=self.IMAGE)["detail"]
+        self.assertIn("old image", detail)
+        self.assertIn("verify by hand", detail)
 
     def test_a_new_image_id_that_matches_neither_old_nor_new_is_a_failure(self):
         # Recreated, but not onto the image we pulled — that needs a person, and
