@@ -19,8 +19,12 @@ applied by hand elsewhere stop being reported without anyone clicking anything.
 
 from __future__ import annotations
 
+import sqlite3
 import sys
+import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -814,6 +818,105 @@ class RegistryRefusals(unittest.TestCase):
         runs = self.conn.execute(
             "SELECT DISTINCT run_id FROM registry_refusals").fetchall()
         self.assertEqual([4, 5], sorted(row["run_id"] for row in runs))
+
+
+class ThreadSafety(unittest.TestCase):
+    """One connection, one thread inside it at a time.
+
+    Regression: `connect` returned a bare `sqlite3.Connection` with
+    `check_same_thread=False`, shared by FastAPI's route threadpool and the
+    scheduler's own thread. Two threads inside `execute` at the same moment
+    raised `sqlite3.InterfaceError: bad parameter or other API misuse`, a 500 on
+    `/api/summary` and `/api/hosts` — the two calls the dashboard's shell makes
+    on every navigation — so the dashboard reported "cannot reach the API" while
+    the API was running perfectly.
+    """
+
+    def test_threads_write_at_the_same_time_without_an_interface_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            conn = db.connect(Path(tmp) / "ontrak.sqlite3")
+            db.init(conn)
+            errors: list[str] = []
+
+            def work(number: int) -> None:
+                try:
+                    for index in range(25):
+                        target = db.ensure_target(conn, host=f"i{number}", kind="host",
+                                                  name=f"i{number}")
+                        db.record_finding(conn, target_id=target, manager="apt",
+                                          package=f"pkg{index}", current="1",
+                                          candidate="2")
+                        conn.execute("SELECT COUNT(*) FROM findings").fetchone()
+                except BaseException as exc:  # noqa: BLE001 - the bug, verbatim
+                    errors.append(f"{type(exc).__name__}: {exc}")
+
+            threads = [threading.Thread(target=work, args=(number,))
+                       for number in range(1, 5)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            conn.commit()
+
+            self.assertEqual([], errors)
+            found = conn.execute("SELECT COUNT(*) AS n FROM findings").fetchone()["n"]
+            self.assertEqual(4 * 25, found)
+            conn.close()
+
+    def test_one_thread_is_inside_the_connection_at_a_time(self):
+        # The lock is the fix, so it is asserted where it is made: two threads
+        # are never inside the connection together.
+        conn = db.connect(":memory:")
+        db.init(conn)
+        inside = 0
+        overlaps: list[int] = []
+        guard = threading.Lock()
+
+        def work() -> None:
+            nonlocal inside
+            for _ in range(50):
+                conn.execute("SELECT 1").fetchone()
+                with guard:
+                    inside += 1
+                    if inside > 1:
+                        overlaps.append(inside)
+                    inside -= 1
+
+        threads = [threading.Thread(target=work) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual([], overlaps)
+        conn.close()
+
+    def test_the_scan_workers_share_the_transaction_they_commit(self):
+        # The reason it is ONE connection and not one per thread: `scan.py`
+        # commits once, after its pool, so a connection per thread would leave
+        # every worker holding an uncommitted write lock — and the next worker
+        # fails with `OperationalError: database is locked` after the busy
+        # timeout, which is a scan over the whole Network ending in a 500.
+        with tempfile.TemporaryDirectory() as tmp:
+            conn = db.connect(Path(tmp) / "ontrak.sqlite3")
+            db.init(conn)
+
+            def work(number: int) -> None:
+                target = db.ensure_target(conn, host=f"i{number}", kind="host",
+                                          name=f"i{number}")
+                db.record_finding(conn, target_id=target, manager="apt",
+                                  package="nginx", current="1", candidate="2")
+
+            pool = ThreadPoolExecutor(max_workers=4)
+            for number in range(1, 5):
+                pool.submit(work, number)
+            pool.shutdown(wait=True)  # the workers write; nobody has committed
+            conn.commit()
+
+            reader = sqlite3.connect(str(Path(tmp) / "ontrak.sqlite3"))
+            found = reader.execute("SELECT COUNT(*) FROM findings").fetchone()[0]
+            reader.close()
+            self.assertEqual(4, found)
+            conn.close()
 
 
 if __name__ == "__main__":

@@ -35,6 +35,7 @@ from __future__ import annotations
 import calendar
 import json
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -372,19 +373,108 @@ def utcnow() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-def connect(path: str | Path) -> sqlite3.Connection:
+class _Rows:
+    """The rows one statement produced, read while the connection was locked.
+
+    A `sqlite3.Cursor` cannot be handed out of the lock. pysqlite resets a
+    prepared statement when another statement is prepared on the same connection,
+    so a row read after another thread had run anything comes back empty — the
+    message SQLite gives for it is `InterfaceError: bad parameter or other API
+    misuse`, and the one this file produced under a four-host scan was
+    `TypeError: 'NoneType' object is not subscriptable` from `ensure_target`.
+    Reading the rows here keeps every read inside the same lock as the statement
+    that produced them, and leaves the caller the two methods and the iteration a
+    cursor's readers use (`fetchone`, `fetchall`, `rowcount`, `lastrowid`).
+    """
+
+    def __init__(self, cursor: sqlite3.Cursor) -> None:
+        self._rows = cursor.fetchall()
+        self._at = 0
+        self.rowcount = cursor.rowcount
+        self.lastrowid = cursor.lastrowid
+
+    def fetchone(self):
+        if self._at >= len(self._rows):
+            return None
+        row = self._rows[self._at]
+        self._at += 1
+        return row
+
+    def fetchall(self):
+        rows = self._rows[self._at:]
+        self._at = len(self._rows)
+        return rows
+
+    def __iter__(self):
+        while True:
+            row = self.fetchone()
+            if row is None:
+                return
+            yield row
+
+    def __len__(self) -> int:
+        return len(self._rows)
+
+
+class _LockedConnection:
+    """One SQLite connection, entered by one thread at a time (see `connect`).
+
+    Every attribute of the underlying `sqlite3.Connection` is answered by it, with
+    the calls serialised and a statement's rows read before the lock is released,
+    so the code that passes this object around — the request handlers, the
+    scanner's threads, the scheduler — reads exactly as it did when there was a
+    bare shared handle.
+    """
+
+    def __init__(self, path: str) -> None:
+        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        # WAL is committed by `init`, but the busy timeout is per connection and
+        # is what makes a short overlap wait instead of failing outright.
+        self._conn.execute("PRAGMA busy_timeout = 10000")
+        self._lock = threading.RLock()
+
+    def __getattr__(self, name: str):
+        attribute = getattr(self._conn, name)
+        if not callable(attribute):
+            return attribute
+
+        def guarded(*args, **kwargs):
+            with self._lock:
+                result = attribute(*args, **kwargs)
+                return _Rows(result) if isinstance(result, sqlite3.Cursor) else result
+
+        return guarded
+
+
+def connect(path: str | Path) -> _LockedConnection:
     """Open the database, creating its directory if needed.
 
-    `check_same_thread=False` because FastAPI serves requests from a threadpool and
-    the scheduler ticks from its own thread. SQLite's own locking is what actually
-    serialises them, and every write here is short; the alternative — a connection
-    per request and a pool to manage — buys nothing at this scale.
+    ONE connection, entered by ONE thread at a time. FastAPI serves a `def` route
+    from a threadpool and the scheduler ticks from a thread of its own, so a
+    `sqlite3.Connection` with `check_same_thread=False` was being entered by
+    several threads at once. pysqlite is not safe for that even with the check
+    switched off: two threads inside `execute` at the same moment corrupt the
+    statement handle and SQLite raises
+
+        sqlite3.InterfaceError: bad parameter or other API misuse
+
+    which is a 500 on whichever page was loading — `/api/summary` and
+    `/api/hosts` are the two the dashboard's shell asks for on every navigation,
+    so the dashboard reported "cannot reach the API" while the API was fine.
+
+    A lock rather than a connection per thread, because the whole service shares
+    ONE transaction: `scan.py` and the API commit at the end of a unit of work
+    (`scan.py` once for a whole scan), so a connection per thread would leave
+    each scanner worker holding its own uncommitted write lock — a lock SQLite
+    will not hand to the next worker — and a scan over four hosts fails with
+    `OperationalError: database is locked`. Serialising the calls costs nothing
+    here, where every write is short, and keeps the caller's commit covering
+    everything the work did.
     """
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(p), check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return _LockedConnection(str(p))
 
 
 def init(conn: sqlite3.Connection) -> None:
