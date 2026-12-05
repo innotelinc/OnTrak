@@ -347,6 +347,25 @@ class MissingTools(ScanCase):
         self.scan()
         self.assertIn(("apt", "nginx"), self.findings())
 
+    def test_a_target_with_nothing_to_inspect_is_not_counted_as_unscanned(self):
+        # The busybox/Alpine helper case: no apt, no snap, no docker. The scan did
+        # look, and the answer is "nothing here for me to read". Leaving that in the
+        # dashboard's unknown count for ever makes the count report a machine nobody
+        # could read, which is a different and actionable fact.
+        self.fake.containers = ["scratch"]
+        result = self.scan()
+        row = self.conn.execute(
+            "SELECT * FROM targets WHERE name='scratch'").fetchone()
+        self.assertEqual(1, row["last_scanned_ok"])
+        self.assertIn("nothing to inspect", row["error"])
+        summary = scan.host_admin_summary(self.conn)
+        self.assertEqual(0, summary["unscanned"])
+        self.assertEqual(0, summary["unknown"])
+        self.assertIn("nothing to inspect", result["summary"])
+        self.assertNotIn("could not be inspected", result["summary"])
+        # The report itself is unchanged: nothing was read, so nothing is claimed.
+        self.assertFalse(self.report(result, "scratch")["scanned"])
+
 
 class StoppedInstance(ScanCase):
     """An instance that is not RUNNING is out of service, not merely unreadable.
@@ -849,16 +868,52 @@ class DockerTagMissCache(ScanCase):
         self.scan()
         self.assertEqual(0, self.report(self.scan(), "monarch")["findings"])
 
-    def test_a_rate_limit_is_not_remembered(self):
-        # A rate limit clears on its own; caching it would hide the registry coming back
-        # for the whole TTL.
+    def test_a_throttled_image_is_backed_off_not_read_as_a_verdict(self):
+        # A rate limit clears on its own, so it is never stored as an answer about the
+        # image — but it is backed off. Re-asking every scan is what makes a temporary
+        # limit permanent: the retries are spent from the same allowance that is
+        # exhausted (see `RATE_LIMIT_BACKOFF_SECONDS`).
         self.with_image()
         self.fake.manifests["ghcr.io/innotelinc/zeus:latest"] = (
             False, "",
             "toomanyrequests: You have reached your unauthenticated pull rate limit.")
         self.scan()
+        self.assertEqual(1, self.manifest_calls())
+        result = self.scan()
+        # Inside the backoff the registry is not asked again...
+        self.assertEqual(1, self.manifest_calls())
+        # ...and the image stays unjudged: no finding is invented, and none expires.
+        self.assertEqual(0, result["findings"])
+        self.assertEqual({}, self.findings())
+
+    def test_a_throttled_image_is_asked_again_once_the_backoff_lapses(self):
+        self.with_image()
+        self.fake.manifests["ghcr.io/innotelinc/zeus:latest"] = (
+            False, "",
+            "toomanyrequests: You have reached your unauthenticated pull rate limit.")
         self.scan()
+        ref = "ghcr.io/innotelinc/zeus:latest"
+        # Age the backoff past its window, as half an hour of scans would.
+        db.set_digest(self.conn, scan._rate_limit_key(ref), "rate-limited",
+                      now=time.time() - scan.RATE_LIMIT_BACKOFF_SECONDS - 1)
+        self.fake.manifests[ref] = (
+            True, json.dumps({"Descriptor": {"digest": "sha256:newdigest0000000"}}))
+        result = self.scan()
         self.assertEqual(2, self.manifest_calls())
+        self.assertEqual(1, result["findings"])
+
+    def test_a_throttled_image_never_expires_its_finding(self):
+        # The backoff records that the *asking* failed, never that the image is
+        # current — so a finding already on record is protected, not expired.
+        target = db.ensure_target(self.conn, host="i1", kind="container", name="monarch")
+        db.record_finding(self.conn, target_id=target, manager="docker",
+                          package="ghcr.io/innotelinc/zeus:latest")
+        self.with_image()
+        self.fake.manifests["ghcr.io/innotelinc/zeus:latest"] = (
+            False, "",
+            "toomanyrequests: You have reached your unauthenticated pull rate limit.")
+        self.scan()
+        self.assertIn(("docker", "ghcr.io/innotelinc/zeus:latest"), self.findings())
 
     def test_a_scan_records_the_refusal_counts_per_host(self):
         # Stored per host, not per target, because the host's address is what shares the

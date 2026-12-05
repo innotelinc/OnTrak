@@ -90,6 +90,17 @@ PINNED_MISS_TTL_SECONDS = 6 * 3600
 # is picked up by a later scan — and the recorded value is a cause, never a digest, so a
 # remembered miss can never read as an answer.
 TAG_MISS_TTL_SECONDS = 1800
+# A registry that *rate-limited* a request is not a verdict and is never remembered
+# as one — the limit clears on its own, and caching it as an answer would hide the
+# registry coming back. It is backed off instead, which is the opposite of the old
+# posture ("a later scan retries", i.e. five minutes later, for every image, on
+# every host). That posture is what makes a temporary limit permanent: the
+# allowance is shared with the image pulls, so a dozen retries an hour for a
+# handful of images outspend the two hundred requests a free account has for six
+# hours — and the scans that then find nothing keep the throttle alive by
+# themselves. One retry per half hour notices the allowance returning while
+# leaving the pulls most of it.
+RATE_LIMIT_BACKOFF_SECONDS = 1800
 OS_RELEASE = ["sh", "-c", ". /etc/os-release 2>/dev/null && printf '%s|%s\\n' \"$PRETTY_NAME\" \"$(uname -r)\""]
 
 Seen = set  # of (manager, package)
@@ -187,11 +198,36 @@ class TargetReport:
         """
         return any(state == "ok" for state in self.manager_status.values())
 
+    @property
+    def uninspectable(self) -> bool:
+        """True when the scan looked and found nothing it knows how to read.
+
+        A minimal container — Alpine, a `scratch` image, a busybox sidecar — has no
+        apt, no snap and no docker. Every probe ran and answered "not installed",
+        so this is a *verdict*, not a failure: there was nothing on the target this
+        tool can inspect. Keeping that out of the dashboard's "unknown" count is the
+        point: a machine nobody could reach and a machine with nothing to update are
+        different facts, and only the first is an operator's problem.
+
+        Deliberately requires at least one manager to have reported. An empty
+        `manager_status` means the scan never asked (a scope that excludes every
+        manager), which is not the same fact and must stay unknown.
+        """
+        return bool(self.manager_status) and all(
+            state == "absent" for state in self.manager_status.values())
+
 
 def _run_summary(reports: list[TargetReport]) -> str:
     ok = [r for r in reports if r.scanned]
-    bad = [r for r in reports if not r.scanned]
+    # A target with no manager this tool understands is not a failure to inspect:
+    # the scan did look, and the answer was "nothing here to read" (see
+    # `TargetReport.uninspectable`). Counting it as uninspected is what leaves the
+    # dashboard's unknown column reporting machines nobody could read.
+    empty = [r for r in reports if not r.scanned and r.uninspectable]
+    bad = [r for r in reports if not r.scanned and not r.uninspectable]
     parts = [f"{len(ok)} target(s) scanned", f"{sum(r.findings for r in reports)} finding(s)"]
+    if empty:
+        parts.append(f"{len(empty)} target(s) have nothing to inspect")
     if bad:
         parts.append(f"{len(bad)} target(s) could not be inspected")
     return "; ".join(parts)
@@ -301,6 +337,16 @@ def _tag_miss_key(ref: str) -> str:
     return f"tagmiss:{ref}"
 
 
+def _rate_limit_key(ref: str) -> str:
+    """Cache key for an image whose registry rate-limited this deployment.
+
+    A separate namespace from the tag's answer and from the definitive miss: this
+    records that the *asking* failed, never that the image is current or gone, so a
+    backoff can never read as a verdict and never expires a finding.
+    """
+    return f"ratelimit:{ref}"
+
+
 # The registry's own words, lowercased, for the failure modes worth telling apart.
 # Matched on words rather than status codes: a message is full of digests, and a `404`
 # substring test would eventually match one.
@@ -323,7 +369,7 @@ REMEMBERED_REFUSALS = frozenset({"not-found", "unauthorized"})
 # a decision (re-pull, or stop tracking it) — so they must not share a line.
 _REFUSAL_SENTENCES = (
     ("rate-limited",
-     "not compared — the registry rate-limited the request; a later scan retries"),
+     "not compared — the registry rate-limited the request; retried after the backoff"),
     ("unauthorized",
      "not compared — the registry refused access"
      " (private, nonexistent, or the credential cannot read it)"),
@@ -560,6 +606,17 @@ def _record_docker(conn, target_id: int, host: Host, container: str | None,
                 _note_refusal(refusals, remembered)
                 report.inconclusive.add(("docker", ref))
                 continue
+            # A registry that throttled this deployment recently is not asked again
+            # until the backoff lapses (see `RATE_LIMIT_BACKOFF_SECONDS`): the
+            # retry is spent from the same allowance the throttle is about, so
+            # asking on every scan is what keeps a temporary limit permanent.
+            throttled = db.get_digest(
+                conn, _rate_limit_key(ref),
+                ttl_seconds=RATE_LIMIT_BACKOFF_SECONDS if settings.digest_ttl_seconds > 0 else 0)
+            if throttled is not None:
+                _note_refusal(refusals, "rate-limited")
+                report.inconclusive.add(("docker", ref))
+                continue
             authenticate(ref)
             manifest = docker_in_container(
                 host, container, ["manifest", "inspect", "--verbose", ref], settings.command_timeout
@@ -579,6 +636,8 @@ def _record_docker(conn, target_id: int, host: Host, container: str | None,
                 _note_refusal(refusals, cause)
                 if cause in REMEMBERED_REFUSALS:
                     db.set_digest(conn, _tag_miss_key(ref), cause)
+                elif cause == "rate-limited":
+                    db.set_digest(conn, _rate_limit_key(ref), cause)
                 report.inconclusive.add(("docker", ref))
                 continue
         if kind == "list":
@@ -712,8 +771,19 @@ def scan_target(conn, *, host: Host, name: str, kind: str, container: str | None
         protect = {(target_id, m, p) for m, p in report.inconclusive}
         db.expire_findings(conn, [target_id], seen, protect=protect)
 
-    db.touch_target(conn, target_id, error="; ".join(report.errors) or None,
-                    looked=report.scanned)
+    # A target whose every manager answered "not installed" WAS looked at: the
+    # probes ran and the verdict was that there is nothing on it this tool reads.
+    # Recording that on the row (rather than leaving `last_scanned_ok` at 0) is what
+    # stops an Alpine helper from sitting in the dashboard's "unscanned" count for
+    # ever, where it reads as a machine nobody could reach. The note says which
+    # fact this is, and the findings are still NOT expired on it — nothing was read,
+    # so nothing may be concluded from the silence.
+    note = "; ".join(report.errors) or None
+    if report.uninspectable and not note:
+        note = ("nothing to inspect: no apt, snap or docker on this target "
+                "(an apk distribution such as Alpine has no reader here)")
+    db.touch_target(conn, target_id, error=note,
+                    looked=report.scanned or report.uninspectable)
     return report
 
 
@@ -850,7 +920,8 @@ def scan_network(conn, settings: Settings, policy: Policy, *, trigger: str = "ma
     for report in reports:
         for message in report.errors:
             db.log(conn, f"{report.host}/{report.name}: {message}",
-                   level="error" if not report.scanned else "warning", run_id=run_id)
+                   level="error" if not (report.scanned or report.uninspectable) else "warning",
+                   run_id=run_id)
 
     looked = sum(1 for r in reports if r.scanned)
     total = sum(r.findings for r in reports)
@@ -903,7 +974,7 @@ def host_admin_summary(conn, *, stale_failure_seconds: int | None = None) -> dic
 
     `unknown` answers "we could not look", and it has two sources: a host that did
     not answer, and a target whose last scan reached no verdict — a stopped
-    instance, a probe that timed out, every manager on it failing or missing.
+    instance, a probe that timed out, every manager on it failing.
 
     The second used to be counted as "never scanned" (`last_scanned_at IS NULL`),
     which a target stops being the moment the first scan touches it — and a scan that
@@ -912,7 +983,10 @@ def host_admin_summary(conn, *, stale_failure_seconds: int | None = None) -> dic
     it stayed down, which is how the dashboard showed nothing unknown over precisely
     the machines nobody could read. The count now reads the flag the scan writes
     (`targets.last_scanned_ok`), so a failed look stays unknown until a scan really
-    does read the target.
+    does read the target. A target with no manager this tool understands is NOT in
+    this count: the scan looked and found nothing to read (see
+    `TargetReport.uninspectable`), and says so on the target's own row rather than
+    calling a machine with nothing to update unknown for ever.
 
     `reboot_required` is the count of hosts that have installed a new kernel and not
     restarted since. It is a header count rather than a column because it is an
