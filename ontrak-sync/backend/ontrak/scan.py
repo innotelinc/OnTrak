@@ -462,6 +462,46 @@ def _resolve_local_platform(conn, host: Host, container: str, repo: str,
     return ""
 
 
+def _containers_behind_their_tag(host: Host, container: str | None,
+                                 settings: Settings) -> dict[str, tuple[str, str]]:
+    """ref -> (the image the container runs, the image that ref names now).
+
+    A tag stops being a container's image the moment somebody pulls: the tag moves
+    to the new digest and the container nothing has recreated onto it is left on
+    an image that is now untagged, which the tag walk in `_record_docker` cannot
+    see. On `signara` the tag moved to `f2f9872…` while `signara-postgres-1` kept
+    `81e77a…`: the scan found nothing, the row stayed `applied`, and it went on
+    naming an image the container had never been restarted onto.
+
+    No registry is asked here. Both ids are local, so this spends none of the
+    budget the pulls need — it only compares what each container is on with what
+    its own reference names now.
+    """
+    listed = docker_in_container(host, container, ["ps", "-aq"], settings.command_timeout)
+    cids = [line.strip() for line in listed.lines() if line.strip()]
+    if not cids:
+        return {}
+    inspected = docker_in_container(
+        host, container,
+        ["inspect", "--format", "{{.Config.Image}}|{{.Image}}", *cids],
+        settings.command_timeout,
+    )
+    behind: dict[str, tuple[str, str]] = {}
+    for line in inspected.lines():
+        ref, _, image = line.strip().partition("|")
+        image = image.strip()
+        if not ref or not image.startswith("sha256:"):
+            continue
+        named = docker_in_container(
+            host, container, ["image", "inspect", "--format", "{{.Id}}", ref],
+            settings.command_timeout,
+        )
+        tag_id = named.stdout.strip()
+        if tag_id and tag_id != image:
+            behind[ref] = (image, tag_id)
+    return behind
+
+
 def _record_docker(conn, target_id: int, host: Host, container: str | None,
                    settings: Settings, report: TargetReport,
                    warm: PinWarmBudget) -> Seen:
@@ -674,6 +714,21 @@ def _record_docker(conn, target_id: int, host: Host, container: str | None,
         # expired by the scan after it. Adding it here would strand that row as
         # pending forever, the same way the apt path would if it listed packages
         # that are no longer upgradable.
+    # WHAT THE CONTAINERS RUN, which is not what the tags say (see the helper):
+    # the loop above walks the tags, and a tag that has been pulled points at the
+    # new image. A container nothing has recreated onto it keeps the old one,
+    # which is now untagged and therefore invisible there.
+    for ref, (running_id, tag_id) in _containers_behind_their_tag(
+            host, container, settings).items():
+        db.record_finding(
+            conn, target_id=target_id, manager="docker", package=ref,
+            current=running_id[:19], candidate=tag_id[:19],
+            detail="a newer image is in the local store and the container has "
+                   "not been recreated onto it",
+        )
+        seen.add(("docker", ref))
+        report.findings += 1
+
     report.manager_status["docker"] = (
         "ok" if not (unjudged or any(refusals.values()) or deferred) else "partial")
     if unjudged:

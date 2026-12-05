@@ -168,6 +168,49 @@ def apt_still_pending(host: Host, container: str | None, packages: list[str],
     return {p for p in packages if p in pending}
 
 
+# A running transaction is found by reading `/proc`, not with `fuser`: the tool
+# is not installed on these hosts — `fuser: command not found` is what a lock
+# check produced on `distro` — while `/proc` is always there. Comm names are
+# truncated to 15 characters by the kernel, so `unattended-upgr` is the whole
+# name of that one.
+_APT_BUSY_PROBE = (
+    'for c in /proc/[0-9]*/comm; do read -r n < "$c" 2>/dev/null || continue; '
+    'case "$n" in apt|apt-get|dpkg|apt-helper|unattended-upgr) echo busy; exit 0 ;; esac; '
+    'done; echo idle'
+)
+
+# How often the wait re-asks. The probe reads `/proc`, so it costs nothing and
+# the interval only decides how late the verdict can be re-read.
+APT_SETTLE_SECONDS = 15
+
+
+def apt_busy(host: Host, container: str | None, settings: Settings) -> bool:
+    """Whether an apt or dpkg transaction is still running on this host."""
+    result = _remote(host, container, ["sh", "-c", _APT_BUSY_PROBE], settings)
+    return "busy" in result.stdout
+
+
+def await_apt_quiet(host: Host, container: str | None, settings: Settings) -> int:
+    """Wait, within apt's own budget, for a running transaction to finish.
+
+    `apt_still_pending` asks apt what is *left*, and while `dpkg` is unpacking,
+    the honest answer is everything: a package still shows as upgradable because
+    it has not been configured yet. So a re-read taken during a transaction is a
+    race rather than a verdict — on `distro` the transcript timed out at
+    13:43:50 with 25 packages still unpacking, the re-read found all 25, and the
+    transaction went on to finish three minutes later with nothing left. That is
+    how a completed upgrade came to be recorded as 25 failures.
+
+    Returns the seconds waited, so the record says the verdict was taken late
+    rather than that the transaction was quick.
+    """
+    waited = 0
+    while waited < settings.apt_timeout and apt_busy(host, container, settings):
+        time.sleep(APT_SETTLE_SECONDS)
+        waited += APT_SETTLE_SECONDS
+    return waited
+
+
 # ── snap ─────────────────────────────────────────────────────────────────────
 def apply_snap(host: Host, container: str | None, packages: list[str], settings: Settings) -> Result:
     if not packages:
@@ -341,6 +384,47 @@ def _compose_invocation(host: Host, container: str, cid: str, cname: str, ref: s
     return _compose_argv(project, workdir, files, env_file), service, project, "", note
 
 
+def _image_repo(ref: str) -> str:
+    """A reference's repository, without its registry host, tag or digest."""
+    name = ref.split("@", 1)[0]
+    if ":" in name.rsplit("/", 1)[-1]:
+        name = name.rsplit(":", 1)[0]
+    return name
+
+
+def _containers_on_older_image(host: Host, container: str, ref: str, tag_id: str,
+                               settings: Settings) -> list[tuple[str, str]]:
+    """(id, name) for every container on an older image of `ref`'s repository.
+
+    `--filter ancestor=` matches the image a container *runs*, so a container
+    left behind by an **earlier** pull is on an id that was untagged then: the
+    tag does not name it and neither does the id the tag had before this pull.
+    That is how `signara-postgres-1` read as "no running container uses it" a
+    second time, three minutes after the first fix. The container's own reference
+    and image are read instead, which is what `scan._containers_behind_their_tag`
+    does for the row a scan records.
+    """
+    listed = _docker(host, container, ["ps", "-aq"], settings)
+    cids = [line.strip() for line in listed.lines() if line.strip()]
+    if not cids:
+        return []
+    inspected = _docker(
+        host, container,
+        ["inspect", "--format", "{{.Name}}|{{.Config.Image}}|{{.Image}}", *cids],
+        settings,
+    )
+    repo = _image_repo(ref)
+    stale: list[tuple[str, str]] = []
+    for cid, line in zip(cids, inspected.lines()):
+        name, _, rest = line.strip().partition("|")
+        cfg_ref, _, image = rest.partition("|")
+        image = image.strip()
+        if not image or image == tag_id or _image_repo(cfg_ref) != repo:
+            continue
+        stale.append((cid, name.lstrip("/") or cid))
+    return stale
+
+
 def _docker_recreate(conn, host: Host, container: str, ref: str, settings: Settings,
                      outcome: Outcome, logged_in: set[tuple[str, str]]) -> None:
     """Pull `ref` and recreate the containers running it, or explain why not.
@@ -389,6 +473,16 @@ def _docker_recreate(conn, host: Host, container: str, ref: str, settings: Setti
             # instead of only as the 429 it causes.
             outcome.note(f"docker login to {registry} failed: {login.message}")
 
+    # The id the tag resolved to *before* the pull. A container nothing has
+    # recreated yet still runs that image, and `--filter ancestor=<ref>` resolves
+    # the name now — so asking for the tag alone stops matching exactly the
+    # containers this finding is about. On `signara` that read as "nothing runs
+    # this image": `--filter ancestor=postgres:16-alpine` found nothing while
+    # `--filter ancestor=sha256:81e77a…` found `signara-postgres-1`, and its row
+    # was recorded applied while the container still ran its 2 December image.
+    was_id = _docker(host, container, ["image", "inspect", "--format", "{{.Id}}", ref],
+                     settings).stdout.strip()
+
     # A pull is a download, not a probe: it gets `pull_timeout` for the same reason
     # apt does, because sizing it like a command is what failed the PBX image.
     pulled = _docker(host, container, ["pull", "--quiet", ref], settings,
@@ -398,9 +492,21 @@ def _docker_recreate(conn, host: Host, container: str, ref: str, settings: Setti
         outcome.note(f"docker pull {ref} failed: {pulled.message}")
         return
 
-    listing = _docker(host, container, ["ps", "--format", "{{.ID}}|{{.Names}}",
-                                        "--filter", f"ancestor={ref}"], settings)
-    ids = [line.strip() for line in listing.lines() if "|" in line]
+    found: dict[str, str] = {}
+    for ancestor in dict.fromkeys(name for name in (ref, was_id) if name):
+        listing = _docker(host, container, ["ps", "--format", "{{.ID}}|{{.Names}}",
+                                            "--filter", f"ancestor={ancestor}"], settings)
+        for line in listing.lines():
+            if "|" in line:
+                cid, _, name = line.strip().partition("|")
+                found[cid] = name
+    # And a container left behind by an *earlier* pull, which no ancestor filter
+    # names (see `_containers_on_older_image`).
+    tag_id = _docker(host, container, ["image", "inspect", "--format", "{{.Id}}", ref],
+                     settings).stdout.strip()
+    for cid, name in _containers_on_older_image(host, container, ref, tag_id, settings):
+        found.setdefault(cid, name)
+    ids = [f"{cid}|{name}" for cid, name in found.items()]
     if not ids:
         # Image is current but nothing runs it: the finding is genuinely resolved.
         outcome.applied += 1
@@ -445,12 +551,22 @@ def _docker_recreate(conn, host: Host, container: str, ref: str, settings: Setti
         expected = _docker(host, container, ["image", "inspect", "--format", "{{.Id}}", ref], settings)
         if expected.ok and after.stdout.strip() == expected.stdout.strip():
             outcome.applied += 1
-            outcome.note(f"{cname}: recreated on {ref}")
+            # "On the current image", not "recreated on" it: a recreate and a
+            # container that was already on the tag's image are indistinguishable
+            # from these two ids, and `termix` — already current — was recorded
+            # as recreated by a `compose up` that restarted nothing.
+            outcome.note(f"{cname}: on the current image for {ref}")
         elif after.stdout.strip() == before.stdout.strip():
-            # Recreated but still on the old layer — compose did not need to
-            # replace it, so the pull changed nothing it uses.
-            outcome.applied += 1
-            outcome.note(f"{cname}: already running the current image for {ref}")
+            # `compose up` returned 0 and the container is still on the image it
+            # had. That is not evidence that anything was upgraded: the tag moved
+            # (or `expected` would equal `before`), so the container did not
+            # follow it. Reading this as "already running the current image" is
+            # how five rows on `signara` and `atlas` came to name an image their
+            # containers had not been restarted onto since 2 December.
+            outcome.failed += 1
+            outcome.note(f"{cname}: compose up left it on the old image although "
+                         f"{ref} moved to {expected.stdout.strip()[:19] or 'a new id'}; "
+                         "verify by hand")
         else:
             outcome.failed += 1
             outcome.note(f"{cname}: recreated but image id is neither old nor new — verify by hand")
@@ -571,21 +687,41 @@ def apply_findings(conn, settings: Settings, policy: Policy, *, finding_ids: lis
                     outcome.note(f"apt on {target_name}: {result.message}")
                 else:
                     still = apt_still_pending(host, container, packages, settings)
+                    waited = 0
+                    if result.timed_out and still:
+                        # Nothing here is a verdict yet: the transcript was killed
+                        # while dpkg was still unpacking, so the re-read above
+                        # asked apt about a transaction that had not finished.
+                        # Waiting for it is the difference between a verdict and
+                        # a race — see `await_apt_quiet`.
+                        waited = await_apt_quiet(host, container, settings)
+                        if waited:
+                            still = apt_still_pending(host, container, packages, settings)
                     for row in rows_apt:
                         if row["package"] in still:
                             detail = (result.message if not result.ok
                                       else "apt held it back after upgrade")
+                            if waited:
+                                detail = (f"apt still listed it after waiting {waited}s "
+                                          "for the transaction to finish")
                             db.set_status(conn, [row["id"]], "failed", detail)
                             outcome.failed += 1
                         else:
-                            detail = ("apt no longer lists it, though the transcript "
-                                      f"timed out after {settings.apt_timeout}s"
-                                      if result.timed_out else result.message[:300])
+                            if result.timed_out:
+                                detail = ("apt no longer lists it, though the transcript "
+                                          f"timed out after {settings.apt_timeout}s")
+                                if waited:
+                                    detail += f", after waiting {waited}s for apt"
+                            else:
+                                detail = result.message[:300]
                             _mark_applied(conn, row, run_id, detail)
                             outcome.applied += 1
                     if still or result.timed_out:
-                        tail = (f" (the transcript timed out after {settings.apt_timeout}s; "
-                                "the verdict was re-read from apt)" if result.timed_out else "")
+                        tail = ""
+                        if result.timed_out:
+                            tail = (f" (the transcript timed out after {settings.apt_timeout}s"
+                                    + (f"; waited {waited}s for apt to finish" if waited else "")
+                                    + "; the verdict was re-read from apt)")
                         outcome.note(f"apt on {target_name}: "
                                      f"{len(packages) - len(still)} applied, "
                                      f"{len(still)} held back{tail}")
